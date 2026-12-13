@@ -47,12 +47,12 @@
         {
             "id": "com.zam.bumper-links",
             "name": "Bumper Links",
-            "version": "1.2.4",
+            "version": "1.2.5",
             "description": "Top-down mini golf for up to eight players at once: everyone putts the same hole live, and balls knock each other around.",
             "author": "Zam",
             "path": "widgets/com.zam.bumper-links/widget.html",
-            "sha256": "022bc8d86200fe817f50c9eb5e88b843cb8c442baaeef471d310cc4686b37527",
-            "size": 744785,
+            "sha256": "8016fb5a14815c7227592d55cbab802c065b472247a045340d2d24f5a9e4139e",
+            "size": 743176,
             "icon": {
                 "path": "widgets/com.zam.bumper-links/icon.png",
                 "sha256": "329fe138cc65f8e95801c7824943406251142843be989a237e12c7c52c60aead",
@@ -182,12 +182,12 @@
         {
             "id": "com.zam.triad-clash",
             "name": "Triad Clash",
-            "version": "1.5.2",
+            "version": "1.5.3",
             "description": "An elemental card duel for two players in the room: Fire beats Ice, Ice beats Water, Water beats Fire. Bank three to win, with an invite card you can post to the chat.",
             "author": "Zam",
             "path": "widgets/com.zam.triad-clash/widget.html",
-            "sha256": "1905176b4ec94b62d24c311ac80c32455671f8e7a660cb26c925e902d3e91a3c",
-            "size": 294090,
+            "sha256": "3c01938d6b92ba834b17e88b42106a010ddd4b701841edb78551b167d00d1fe7",
+            "size": 298749,
             "icon": {
                 "path": "widgets/com.zam.triad-clash/icon.png",
                 "sha256": "ec445258ad8f08c44b5bdde817ec7c6f69a8a2ad43390953873be952a205d620",

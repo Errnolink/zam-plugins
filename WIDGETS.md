@@ -111,8 +111,10 @@ Browsers start audio only after a user gesture, so sounds before the first click
 ## Live updates
 
 Turn-based widgets send each move as a room event. A real-time game (several players
-at once) needs something faster; `widgets/com.zam.bumper-links/widget.html` uses three
-paths, best first, and picks one per recipient:
+at once) needs something faster. There are three paths, best first;
+`widgets/com.zam.bumper-links/widget.html` uses only the first for gameplay (and room
+events for durable records such as round setup and results), so it never falls back to
+a slow path and shows a reconnecting state instead:
 
 1. **LiveKit data channel (MatrixRTC).** Ask for `org.matrix.msc4515.rtc_transports`
    and `org.matrix.msc4533.rtc_livekit_get_token`. List the homeserver's transports
@@ -132,7 +134,7 @@ paths, best first, and picks one per recipient:
    SHA-256 over `["<userId>","<member_id>"]`, so a message that carries its sender's
    user id and member id can be checked against the participant who sent it. A Zam or
    homeserver without MSC4533 / MSC4195 refuses the request (a `matrix_api_error`),
-   so always fall back.
+   so either fall back or tell the player the live game is unavailable.
 2. **To-device messages (MSC3819).** Ask for
    `org.matrix.msc3819.send.to_device:<type>` and `org.matrix.msc3819.receive.to_device:<type>`.
    Send with the `send_to_device` action (`{ type, encrypted: false, messages: { userId:

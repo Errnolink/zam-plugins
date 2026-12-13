@@ -9,16 +9,12 @@
                 "format": 1,
                 "id": "com.zam.bumper-links",
                 "name": "Bumper Links",
-                "version": "1.2.4",
+                "version": "1.2.5",
                 "description": "Top-down mini golf for up to eight players at once: everyone putts the same hole live, and balls knock each other around.",
                 "author": "Zam",
                 "capabilities": [
                     "org.matrix.msc2762.send.event:moe.crafty.bumperlinks",
                     "org.matrix.msc2762.receive.event:moe.crafty.bumperlinks",
-                    "org.matrix.msc2762.send.event:moe.crafty.bumperlinks.live",
-                    "org.matrix.msc2762.receive.event:moe.crafty.bumperlinks.live",
-                    "org.matrix.msc3819.send.to_device:moe.crafty.bumperlinks.live",
-                    "org.matrix.msc3819.receive.to_device:moe.crafty.bumperlinks.live",
                     "org.matrix.msc4515.rtc_transports",
                     "org.matrix.msc4533.rtc_livekit_get_token",
                     "org.matrix.msc2762.send.event:m.room.message#m.image",
@@ -271,6 +267,21 @@
             }
             .status.warn {
                 color: var(--warn);
+            }
+            .live-banner {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 10px;
+                margin: 0 12px 6px;
+                padding: 6px 10px;
+                border-radius: 8px;
+                background: var(--chip);
+                color: var(--warn);
+                font-size: 13px;
+            }
+            .live-banner[hidden] {
+                display: none;
             }
             #stage {
                 flex: 1;
@@ -657,6 +668,10 @@
                 <button class="btn back" data-sfx-toggle type="button"></button>
             </div>
             <div class="status" id="status" aria-live="polite"></div>
+            <div class="live-banner" id="live" role="status" hidden>
+                <span id="live-text"></span>
+                <button class="btn" id="live-retry" type="button" hidden>Retry</button>
+            </div>
             <div id="stage">
                 <canvas
                     id="course"
@@ -958,25 +973,20 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
              * same everywhere. A putt is scheduled a little in the future, so the putter
              * sees it start exactly when everyone else does.
              *
-             * Live messages travel on the best path to each player:
-             *  1. a LiveKit data channel on the homeserver's SFU (MatrixRTC, MSC4515 call
-             *     transports + MSC4533 widget tokens), in a slot of its own, so it never
-             *     touches the room's call;
-             *  2. unencrypted to-device messages (MSC3819);
-             *  3. hidden room events of their own type, slow and rate limited, the last
-             *     resort.
+             * Real-time messages travel only over a LiveKit data channel on the homeserver's
+             * SFU (MatrixRTC, MSC4515 call transports + MSC4533 widget tokens), in a slot of
+             * its own, so it never touches the room's call. There is no slower path: while the
+             * connection is down the round says so, keeps reconnecting, and the host's state
+             * comes back over the connection. Room events hold only the durable record of a
+             * round: its creation, joins, leaves, start and each hole's result.
              * Matrix events never carry floats (unencrypted rooms refuse them), so every
              * number sent anywhere is an integer. Round setup and hole results are room
              * events, which is how a round is resumed later.
              * ------------------------------------------------------------------------- */
             const EVENT_TYPE = "moe.crafty.bumperlinks";
-            const LIVE_TYPE = "moe.crafty.bumperlinks.live";
             const WIDGET_BUNDLE_ID = "com.zam.bumper-links";
             const LAUNCH_KEY = "moe.crafty.widget_launch";
             const CAP_SEND = "org.matrix.msc2762.send.event:" + EVENT_TYPE;
-            const CAP_LIVE_SEND = "org.matrix.msc2762.send.event:" + LIVE_TYPE;
-            const CAP_TD_SEND = "org.matrix.msc3819.send.to_device:" + LIVE_TYPE;
-            const CAP_TD_RECV = "org.matrix.msc3819.receive.to_device:" + LIVE_TYPE;
             const CAP_RTC = "org.matrix.msc4515.rtc_transports";
             const CAP_LK_TOKEN = "org.matrix.msc4533.rtc_livekit_get_token";
             const CAP_IMAGE = "org.matrix.msc2762.send.event:m.room.message#m.image";
@@ -986,7 +996,8 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
             const CAP_MEMBERS = "org.matrix.msc2762.receive.state_event:m.room.member";
             const SLOT_PREFIX = "moe.crafty.bumperlinks#";
             const MAX_PLAYERS = 8;
-            const ROOM_BEAT_MS = 6000; // room copies of the periodic state, when a player needs them
+            const BEAT_MS = 600; // the host's periodic state, while the live connection is up
+            const HOST_SILENT_MS = 4000; // silence from the host before the next player takes over
             const LOSSY_K = new Set(["ping", "pong", "aim"]); // LiveKit: a stale one is worth nothing, never resend
             const QUERY = new URLSearchParams(location.search);
             const me = ZamWidget.userId;
@@ -1553,7 +1564,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
             }
 
             // ---- Rounds in the room (room events) ----------------------------------------------
-            // gid -> { gid, creator, players, lt: Map user -> transport bits, phase: "lobby" | "play"
+            // gid -> { gid, creator, players, phase: "lobby" | "play"
             //          | "done" | "cancelled", results: [scores per hole], left: Set, ts }
             const games = new Map();
             const seenEvents = new Set();
@@ -1587,23 +1598,21 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 const ts = Number(ev.origin_server_ts) || Date.now();
                 const sender = ev.sender;
                 let g = games.get(c.game);
-                const lt = isInt(c.lt) ? c.lt : 0;
                 if (c.kind === "new") {
                     if (g) return null;
-                    g = { gid: c.game, creator: sender, players: [sender], lt: new Map([[sender, lt]]), phase: "lobby", results: [], left: new Set(), ts, sfu: sfuOf(c) };
+                    g = { gid: c.game, creator: sender, players: [sender], phase: "lobby", results: [], left: new Set(), ts, sfu: sfuOf(c) };
                     games.set(c.game, g);
                     return g;
                 }
                 if (c.kind === "start" && !g && Array.isArray(c.players)) {
                     // The round's first event is out of reach: pick it up here.
-                    g = { gid: c.game, creator: sender, players: [], lt: new Map(), phase: "lobby", results: [], left: new Set(), ts };
+                    g = { gid: c.game, creator: sender, players: [], phase: "lobby", results: [], left: new Set(), ts };
                     games.set(c.game, g);
                 }
                 if (!g) return null;
                 g.ts = Math.max(g.ts, ts);
                 if (c.kind === "join") {
                     if (g.phase !== "lobby") return null;
-                    g.lt.set(sender, lt);
                     if (g.players.indexOf(sender) === -1 && g.players.length < MAX_PLAYERS) g.players.push(sender);
                     return g;
                 }
@@ -1624,7 +1633,6 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     const list = Array.isArray(c.players) ? c.players.filter((u) => typeof u === "string").slice(0, MAX_PLAYERS) : [];
                     if (list[0] !== sender) return null;
                     g.players = list;
-                    if (Array.isArray(c.lt)) list.forEach((u, i) => isInt(c.lt[i]) && g.lt.set(u, c.lt[i]));
                     if (!g.sfu) g.sfu = sfuOf(c);
                     g.phase = "play";
                     return g;
@@ -1748,102 +1756,45 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     window.parent.postMessage({ api: "fromWidget", widgetId: ZamWidget.widgetId, requestId, action, data }, origin);
                 });
             }
-            const SID = (Math.random() * 2147483647) | 0; // this page load, for de-duplicating
-            let liveSeq = 0;
-            const seenLive = new Set();
-            const tdSeen = new Set(); // users heard from over to-device
-            const slowUsers = new Set(); // users who asked for room events
-            const lk = { room: null, state: "off", gid: null, mid: null, users: new Map(), ids: new Map(), who: new Map() };
-            function canTd() {
-                return ZamWidget.hasCapability(CAP_TD_SEND);
-            }
-            /** The bits this device announces when it joins: 1 receives to-device, 2 can use LiveKit. */
-            function myLt() {
-                return (ZamWidget.hasCapability(CAP_TD_RECV) ? 1 : 0) | (lkPossible() ? 2 : 0);
-            }
+            const lk = { room: null, state: "off", gid: null, mid: null, att: 0, tries: 0, timer: null, wasOn: false, users: new Map(), ids: new Map(), who: new Map() };
             function lkPossible() {
                 return !!(window.LK && window.crypto && crypto.subtle && ZamWidget.hasCapability(CAP_RTC) && ZamWidget.hasCapability(CAP_LK_TOKEN));
             }
-            /** How a message to `u` travels: "lk", "td" or "room". */
-            function pathTo(u) {
-                if (lk.room && lk.users.has(u)) return "lk";
-                if (canTd() && !slowUsers.has(u)) {
-                    const g = net && net.g;
-                    if (tdSeen.has(u) || (g && (g.lt.get(u) || 0) & 1)) return "td";
-                }
-                return "room";
+            /** The live connection is up: the only path a real-time message takes. */
+            function liveUp() {
+                return lk.state === "on" && !!lk.room;
+            }
+            /** A player the live connection can reach right now. */
+            function reachable(u) {
+                return liveUp() && lk.users.has(u);
             }
             /**
-             * Sends a live message to `to` (one user), or to every player and watcher. Each
-             * recipient gets it once on its best path; duplicates over two paths are dropped
-             * by the receiver (sid + q).
+             * Sends a live message to `to` (one player), or to everyone on the live connection.
+             * Nothing is sent while the connection is down: the round shows that and resyncs
+             * from the host once it is back.
              */
-            /**
-             * `roomOk` false keeps a room copy out even if someone is only reachable that way
-             * (the periodic state uses it to thin the room traffic to ROOM_BEAT_MS).
-             */
-            function liveSend(msg, to, lossy, roomOk) {
-                if (!net) return;
+            function liveSend(msg, to, lossy) {
+                if (!net || !liveUp()) return;
                 msg.g = net.gid;
-                msg.sid = SID;
-                msg.q = ++liveSeq;
                 msg.u = me;
                 if (to) msg.to = to;
-                // Players who left the round are no longer part of it: they must not hold the
-                // whole table to the slow room path.
-                const targets = to ? [to] : net.g.players.filter((u) => !net.g.left.has(u)).concat(Array.from(net.watchers.keys())).filter((u, i, a) => a.indexOf(u) === i);
-                const td = [];
-                let room = false,
-                    viaLk = false;
-                for (const u of targets) {
-                    if (u === me) continue;
-                    const p = pathTo(u);
-                    if (p === "lk") viaLk = true;
-                    else if (lossy) continue;
-                    else if (p === "td") td.push(u);
-                    else if (roomOk !== false && (to || net.g.players.indexOf(u) !== -1)) room = true; // watchers get no room events
+                if (lk.mid) msg.mid = lk.mid;
+                const opts = { reliable: !lossy && !LOSSY_K.has(msg.k), topic: "bl" };
+                if (to) {
+                    const id = lk.ids.get(to);
+                    if (!id) return;
+                    opts.destinationIdentities = [id];
                 }
-                if (viaLk && lk.room) {
-                    try {
-                        const opts = { reliable: !lossy && !LOSSY_K.has(msg.k), topic: "bl" };
-                        if (lk.mid) msg.mid = lk.mid;
-                        if (to && lk.ids.get(to)) opts.destinationIdentities = [lk.ids.get(to)];
-                        lk.room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(msg)), opts).catch(() => {});
-                    } catch (_) {}
-                }
-                if (td.length) {
-                    const messages = {};
-                    for (const u of td) messages[u] = { "*": msg };
-                    hostRequest("send_to_device", { type: LIVE_TYPE, encrypted: false, messages }, 15000).catch(() => {
-                        for (const u of td) tdSeen.delete(u);
-                    });
-                }
-                if (room && ZamWidget.hasCapability(CAP_LIVE_SEND)) {
-                    const content = Object.assign({ v: 1 }, msg);
-                    content["m.mentions"] = {};
-                    ZamWidget.sendEvent(LIVE_TYPE, content).catch(() => {});
-                }
+                try {
+                    lk.room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(msg)), opts).catch(() => {});
+                } catch (_) {}
             }
-            function receiveLive(msg, sender, via) {
+            function receiveLive(msg, sender) {
                 if (!msg || typeof msg !== "object" || typeof sender !== "string" || sender === me) return;
                 if (!net || msg.g !== net.gid) return;
                 if (msg.to && msg.to !== me) return;
-                const key = msg.sid + ":" + msg.q;
-                if (seenLive.has(key)) return;
-                seenLive.add(key);
-                if (seenLive.size > 4000) seenLive.delete(seenLive.values().next().value);
-                if (via === "td") tdSeen.add(sender);
-                onLive(msg, sender, via);
+                onLive(msg, sender);
             }
-            // to-device messages (MSC3819). The client block answers the request; this only reads it.
-            window.addEventListener("message", (ev) => {
-                if (ev.source !== window.parent) return;
-                const m = ev.data;
-                if (!m || m.api !== "toWidget" || m.action !== "send_to_device" || m.widgetId !== ZamWidget.widgetId) return;
-                const d = m.data || {};
-                if (d.type !== LIVE_TYPE) return;
-                receiveLive(d.content, d.sender, "td");
-            });
 
             // LiveKit (MSC4515 + MSC4533): a data-only connection to an SFU, in a MatrixRTC slot
             // of this round's own. Zam relays get_token to the homeserver's MSC4195 endpoint
@@ -1912,12 +1863,21 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 lk.who.set(id, claimed);
                 return claimed;
             }
-            async function lkStart(gid) {
-                if (!lkPossible() || lk.gid === gid) return;
+            /** Opens the live connection for a round on screen. It stays up, and keeps retrying, until closeNet. */
+            function lkStart(gid) {
+                if (lk.gid === gid) return;
                 lkStop();
                 lk.gid = gid;
-                lk.state = "connecting";
+                lkConnect(gid);
+            }
+            /** One attempt. A failure or a drop schedules the next one. */
+            async function lkConnect(gid) {
+                if (lk.gid !== gid || lk.room) return;
+                const att = ++lk.att;
+                lk.state = lk.wasOn ? "reconnecting" : "connecting";
+                renderHud();
                 try {
+                    if (!lkPossible()) throw new Error("no live transport");
                     const g = games.get(gid);
                     let target = g && g.sfu;
                     if (!target) {
@@ -1938,7 +1898,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                         15000,
                     );
                     if (!tok || typeof tok.jwt !== "string") throw new Error("no token");
-                    if (lk.gid !== gid) return;
+                    if (lk.gid !== gid || lk.att !== att) return;
                     const room = new LK.Room({});
                     // Messages are handled in arrival order even though checking a sender is async.
                     let chain = Promise.resolve();
@@ -1955,7 +1915,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                             if (!u || lk.room !== room) return;
                             lk.users.set(u, performance.now());
                             lk.ids.set(u, participant.identity);
-                            receiveLive(msg, u, "lk");
+                            receiveLive(msg, u);
                         }).catch(() => {});
                     });
                     room.on(LK.RoomEvent.ParticipantDisconnected, (p) => {
@@ -1965,40 +1925,98 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                             lk.users.delete(u);
                         }
                     });
-                    room.on(LK.RoomEvent.Disconnected, () => {
+                    // The SDK retries a short drop by itself; these keep the notice honest meanwhile.
+                    room.on(LK.RoomEvent.Reconnecting, () => {
                         if (lk.room !== room) return;
-                        lk.room = null;
-                        lk.users.clear();
-                        lk.state = "off";
+                        lk.state = "reconnecting";
                         renderHud();
                     });
+                    room.on(LK.RoomEvent.Reconnected, () => {
+                        if (lk.room !== room) return;
+                        lk.state = "on";
+                        if (net) net.lastHost = performance.now();
+                        liveSend({ k: "hi" });
+                        renderHud();
+                    });
+                    room.on(LK.RoomEvent.Disconnected, () => lkDropped(room));
                     await room.connect(typeof tok.url === "string" && /^wss?:\/\//i.test(tok.url) ? tok.url : target.url, tok.jwt, { autoSubscribe: false });
-                    if (lk.gid !== gid) {
+                    if (lk.gid !== gid || lk.att !== att) {
                         room.disconnect();
                         return;
                     }
                     lk.room = room;
                     lk.mid = mid;
                     lk.state = "on";
-                    liveSend({ k: "hi" }, null, true);
+                    lk.wasOn = true;
+                    lk.tries = 0;
+                    if (net) {
+                        net.lastHost = performance.now();
+                        // A host that comes back with no state asks the others for theirs.
+                        if (net.isHost && !net.S) net.recoverUntil = performance.now() + 2500;
+                    }
+                    const hello = { k: "hi" };
+                    if (net && net.isHost && !net.S) hello.rec = 1;
+                    liveSend(hello);
                 } catch (e) {
-                    if (lk.gid === gid) lk.state = "failed";
+                    if (lk.gid !== gid || lk.att !== att) return;
+                    lk.state = "failed";
+                    lkRetry(gid);
                 }
                 renderHud();
             }
-            function lkStop() {
-                lk.gid = null;
-                const r = lk.room;
+            /** The connection dropped under us: forget its players and connect again. */
+            function lkDropped(room) {
+                if (lk.room !== room) return;
                 lk.room = null;
+                lk.mid = null;
                 lk.users.clear();
                 lk.ids.clear();
                 lk.who.clear();
+                lk.state = "reconnecting";
+                if (lk.gid) lkRetry(lk.gid);
+                renderHud();
+            }
+            /** Next attempt after a growing pause: 1, 2, 4, 8, then 16 seconds at most. */
+            function lkRetry(gid) {
+                clearTimeout(lk.timer);
+                const wait = Math.min(15000, 1000 * Math.pow(2, Math.min(lk.tries, 4)));
+                lk.tries++;
+                lk.timer = setTimeout(() => {
+                    lk.timer = null;
+                    lkConnect(gid);
+                }, wait);
+            }
+            /** The Retry button, and the browser coming back online: try now, from the start. */
+            function lkRetryNow() {
+                if (!lk.gid || liveUp()) return;
+                clearTimeout(lk.timer);
+                lk.timer = null;
+                lk.tries = 0;
+                lkDetach();
+                lkConnect(lk.gid);
+            }
+            /** Leaves the live room, if any, without scheduling anything. */
+            function lkDetach() {
+                const r = lk.room;
+                lk.room = null;
                 lk.mid = null;
-                lk.state = "off";
+                lk.users.clear();
+                lk.ids.clear();
+                lk.who.clear();
                 if (r)
                     try {
                         r.disconnect();
                     } catch (_) {}
+            }
+            function lkStop() {
+                clearTimeout(lk.timer);
+                lk.timer = null;
+                lk.gid = null;
+                lk.att++;
+                lk.tries = 0;
+                lk.wasOn = false;
+                lk.state = "off";
+                lkDetach();
             }
 
             // ---- Netcode -------------------------------------------------------------------------
@@ -2025,25 +2043,22 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     lastHi: 0,
                     al: 0xff,
                     seen: new Map(), // host: slot -> last heard
-                    watchers: new Map(), // user -> last heard
                     lastBeat: 0,
                     overAt: 0,
                     recoverUntil: 0,
-                    sentSlow: false,
                     aims: new Map(),
                     lastAimSent: 0,
                     lastAimKey: "",
-                    lastRoomBeat: -Infinity,
                     fx: [],
                 };
                 if (mySlot === 0) becomeHost(0, true);
-                liveSend({ k: "hi" });
                 net.lastHi = performance.now();
                 lkStart(g.gid);
             }
             function closeNet() {
                 net = null;
                 lkStop();
+                renderLive();
             }
             function currentHole() {
                 return net ? Math.min(holesDone(net.g), HOLES.length - 1) : 0;
@@ -2258,31 +2273,13 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 return m;
             }
             /**
-             * Sends the authoritative state. A periodic beat (`periodic`) reaches LiveKit and
-             * to-device players at every beat, but a room copy only every ROOM_BEAT_MS: a room
-             * event goes to everyone in the room, rate limited, and only helps the players who
-             * have no live path. Anything else (a putt, a reply to a joiner) goes out at once.
+             * Sends the authoritative state to one player, or to everyone on the live connection.
+             * The host sends a periodic one every BEAT_MS while the connection is up.
              */
-            function broadcastAuth(to, periodic) {
+            function broadcastAuth(to) {
                 if (!net || !net.isHost || !net.S) return;
-                const now = performance.now();
-                net.lastBeat = now;
-                const roomOk = !periodic || now - net.lastRoomBeat >= ROOM_BEAT_MS;
-                if (periodic && roomOk) net.lastRoomBeat = now;
-                liveSend(authMsg("st"), to || null, false, roomOk);
-            }
-            /** A player still in the round who only a room event reaches. */
-            function roomPeer() {
-                return net.g.players.some((u) => u !== me && !net.g.left.has(u) && pathTo(u) === "room");
-            }
-            function beatMs() {
-                if (lk.room) return 600;
-                return roomPeer() ? ROOM_BEAT_MS : 2000;
-            }
-            function hostTimeout() {
-                const host = net.g.players[net.hs];
-                const p = pathTo(host);
-                return p === "lk" ? 4000 : p === "td" ? 8000 : 25000;
+                net.lastBeat = performance.now();
+                liveSend(authMsg("st"), to || null, false);
             }
             function becomeHost(e, fresh) {
                 net.isHost = true;
@@ -2333,7 +2330,8 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
             function hostDuties(now) {
                 if (roundOver()) return;
                 if (!net.S) {
-                    if (now > net.recoverUntil) startHole(currentHole());
+                    // Nothing to recover from until the connection is up.
+                    if (liveUp() && now > net.recoverUntil) startHole(currentHole());
                     return;
                 }
                 if (net.S.h < currentHole()) {
@@ -2349,7 +2347,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     });
                     return;
                 }
-                if (now - net.lastBeat > beatMs()) broadcastAuth(null, true);
+                if (liveUp() && now - net.lastBeat > BEAT_MS) broadcastAuth();
             }
             function clientDuties(now) {
                 if (roundOver()) return;
@@ -2359,21 +2357,15 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     net.lastHi = now;
                 }
                 // clock: ping the host until the estimate settles, then now and then
-                if (net.mySlot !== -1 && host && pathTo(host) !== "room") {
+                if (net.mySlot !== -1 && host && reachable(host)) {
                     const every = net.pings.length < 4 ? 500 : 5000;
                     if (now - net.lastPing > every) {
                         net.lastPing = now;
                         liveSend({ k: "ping", c: Math.round(now) }, host);
                     }
                 }
-                const silent = now - net.lastHost;
-                if (silent > 7000 && !net.sentSlow && net.mySlot !== -1 && pathTo(host) !== "room" && ZamWidget.hasCapability(CAP_LIVE_SEND)) {
-                    net.sentSlow = true;
-                    // Nothing arrives the fast way: ask everyone to use room events with us.
-                    const content = { v: 1, k: "slow", g: net.gid, sid: SID, q: ++liveSeq, u: me, "m.mentions": {} };
-                    ZamWidget.sendEvent(LIVE_TYPE, content).catch(() => {});
-                }
-                if (net.mySlot === -1) return;
+                // Offline nobody can take over: the host's state returns with the connection.
+                if (!liveUp() || net.mySlot === -1) return;
                 // The host went quiet: the next player still around takes over, one at a time.
                 const order = [];
                 for (let k = 1; k < net.g.players.length; k++) {
@@ -2381,7 +2373,8 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     if (net.al & (1 << s) && !net.g.left.has(net.g.players[s])) order.push(s);
                 }
                 if (order.indexOf(net.mySlot) === -1) order.push(net.mySlot);
-                const wait = hostTimeout() * (order.indexOf(net.mySlot) + 1);
+                const silent = now - net.lastHost;
+                const wait = HOST_SILENT_MS * (order.indexOf(net.mySlot) + 1);
                 if (silent > wait) {
                     net.lastHost = now;
                     becomeHost(net.e + 1, false);
@@ -2413,12 +2406,11 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 }
                 return true;
             }
-            function syncClock(msg, via) {
+            function syncClock(msg) {
                 if (net.off !== null && isInt(msg.hb)) {
                     net.base = msg.hb - net.off;
                 } else {
-                    const lat = via === "lk" ? 3 : via === "td" ? 12 : 24;
-                    const est = msg.tk + lat;
+                    const est = msg.tk + 3;
                     if (Math.abs(clockTick() - est) > 8) net.base = performance.now() - est * TICK_MS;
                 }
                 if (clockTick() < msg.tk) net.base = performance.now() - msg.tk * TICK_MS;
@@ -2426,19 +2418,15 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
             function claimBeats(e, hs) {
                 return e > net.e || (e === net.e && hs <= net.hs);
             }
-            function onLive(msg, sender, via) {
+            function onLive(msg, sender) {
                 const g = net.g;
                 const slot = g.players.indexOf(sender);
                 const now = performance.now();
-                if (slot === -1 && sender) net.watchers.set(sender, now);
                 if (net.isHost && slot !== -1) net.seen.set(slot, now);
                 switch (msg.k) {
                     case "hi":
                         if (net.isHost && net.S) broadcastAuth(sender);
                         else if (msg.rec && !net.isHost && net.S && slot !== -1) liveSend(authMsg("sync"), sender);
-                        return;
-                    case "slow":
-                        slowUsers.add(sender);
                         return;
                     case "ping":
                         if (net.isHost && isInt(msg.c)) liveSend({ k: "pong", c: msg.c, hp: Math.round(now) }, sender);
@@ -2474,7 +2462,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                         advance();
                         const shown = shownPositions();
                         if (!loadAuth(msg)) return;
-                        syncClock(msg, via);
+                        syncClock(msg);
                         reconcilePred();
                         advance();
                         smoothFrom(shown);
@@ -2484,7 +2472,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     case "sync":
                         if (!net.isHost || net.S || slot === -1) return;
                         if (!loadAuth(msg)) return;
-                        net.base = now - (msg.tk + (via === "lk" ? 3 : 15)) * TICK_MS;
+                        net.base = now - (msg.tk + 3) * TICK_MS;
                         advance();
                         broadcastAuth();
                         return;
@@ -2512,14 +2500,10 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 broadcastAuth();
             }
             function inputDelay() {
-                const host = net.g.players[net.hs];
-                const p = pathTo(host);
-                if (p === "room") return 45;
                 // The putt must reach the host before its tick, or the host moves it later and
                 // the putter's ball jumps back: half the round trip plus a margin for jitter.
-                if (p === "lk") return net.rtt ? Math.max(5, Math.min(40, Math.ceil(net.rtt / 2 / TICK_MS) + 4)) : 12;
-                const rttT = net.rtt ? Math.ceil(net.rtt / TICK_MS) : 30;
-                return Math.max(8, Math.min(40, (rttT >> 1) + 4));
+                if (net.rtt) return Math.max(5, Math.min(40, Math.ceil(net.rtt / 2 / TICK_MS) + 4));
+                return 12;
             }
             function myBall() {
                 if (!net || !net.S || net.mySlot === -1) return -1;
@@ -2528,6 +2512,8 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
             function canPutt() {
                 const o = myBall();
                 if (o < 0 || roundOver() || net.S.ov || net.S.h !== currentHole()) return false;
+                // A putt needs the live connection, and the host on it, or it would never arrive.
+                if (!liveUp() || (!net.isHost && !reachable(net.g.players[net.hs]))) return false;
                 const b = net.S.b;
                 return b[o + 4] === 0 && atRest(b, o) && b[o + 5] < LIMIT && !net.pred && !net.conf.some((i) => i[0] === net.mySlot && i[3] >= net.S.tk);
             }
@@ -3075,6 +3061,20 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 if (live && (!net || net.gid !== g.gid)) openNet(g);
                 else if (!live && net) closeNet();
             }
+            /** The notice for the live connection, shown in the round while it is not up. */
+            function renderLive() {
+                const g = current();
+                const show = !!(net && g && g.phase === "play" && lk.state !== "on");
+                $("live").hidden = !show;
+                if (!show) return;
+                $("live-text").textContent =
+                    lk.state === "connecting"
+                        ? "Connecting to live game..."
+                        : lk.state === "reconnecting"
+                          ? "Lost the live game connection. Reconnecting..."
+                          : "Couldn't connect to the live game server. Retrying...";
+                $("live-retry").hidden = lk.state !== "failed" && lk.state !== "reconnecting";
+            }
             let hudAt = 0;
             function renderHud() {
                 const g = current();
@@ -3093,11 +3093,10 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 } else clock.textContent = "";
                 const link = $("link");
                 if (net && g.phase === "play") {
-                    const host = g.players[net.hs];
-                    const p = net.isHost ? (lk.room ? "lk" : canTd() ? "td" : "room") : pathTo(host);
                     link.hidden = false;
-                    link.textContent = (net.isHost ? "Hosting, " : "") + (p === "lk" ? "LiveKit" : p === "td" ? "direct" : "room (slow)");
+                    link.textContent = (net.isHost ? "Hosting, " : "") + (liveUp() ? "LiveKit" : "Not connected");
                 } else link.hidden = true;
+                renderLive();
                 const mine = g.players.indexOf(me) !== -1;
                 $("leave").hidden = !(mine && (g.phase === "lobby" || (g.phase === "play" && !g.left.has(me))));
                 $("leave").textContent = view.leaveArmed ? "Really leave?" : "Leave";
@@ -3282,7 +3281,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 }
                 const gid = newId();
                 try {
-                    await sendGame(Object.assign({ v: 1, kind: "new", game: gid, lt: myLt() }, await ownSfuFields()));
+                    await sendGame(Object.assign({ v: 1, kind: "new", game: gid }, await ownSfuFields()));
                 } catch (e) {
                     showLobbyNote("Could not start a round in this room.", true);
                     return null;
@@ -3314,7 +3313,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 if (!g) return;
                 $("join").disabled = true;
                 try {
-                    const content = { v: 1, kind: "join", game: g.gid, lt: myLt() };
+                    const content = { v: 1, kind: "join", game: g.gid };
                     addMention(content, [g.creator], nameOf(me) + " joined your Bumper Links round.");
                     await sendGame(content);
                 } catch (e) {
@@ -3328,7 +3327,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 if (!g || g.creator !== me || g.phase !== "lobby") return;
                 $("start").disabled = true;
                 try {
-                    const content = { v: 1, kind: "start", game: g.gid, players: g.players.slice(), lt: g.players.map((u) => g.lt.get(u) || 0) };
+                    const content = { v: 1, kind: "start", game: g.gid, players: g.players.slice() };
                     if (g.sfu) Object.assign(content, { sfu: g.sfu.url, sfu_server: g.sfu.server });
                     addMention(content, g.players, "The Bumper Links round has started. Open the widget to play.");
                     await sendGame(content);
@@ -3643,12 +3642,6 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     ingestRedaction(ev);
                     return;
                 }
-                if (ev.type === LIVE_TYPE) {
-                    const ts = Number(ev.origin_server_ts) || Date.now();
-                    if (Date.now() - ts > 60000) return;
-                    receiveLive(ev.content, ev.sender, "room");
-                    return;
-                }
                 const wasLeft = ev.content && ev.content.kind === "leave";
                 const g = ingest(ev);
                 if (!g) return;
@@ -3658,6 +3651,8 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 else renderLobby();
             });
 
+            $("live-retry").addEventListener("click", lkRetryNow);
+            window.addEventListener("online", lkRetryNow);
             renderLobby();
             const startLaunch = parseLaunch(QUERY.get("launch"));
             ZamWidget.ready.then(async () => {
