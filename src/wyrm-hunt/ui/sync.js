@@ -1,7 +1,7 @@
 // Theme and loading the room's history.
 import { ZamWidget } from "../widget-api.js";
 import { draw } from "./board-view.js";
-import { renderLobby, showLobbyNote } from "./lobby.js";
+import { markGamesRead, renderLobby, showLobbyNote } from "./lobby.js";
 import { revealDue } from "./moves.js";
 import { ingestRedaction } from "./redact.js";
 import { ingest } from "./room.js";
@@ -16,31 +16,39 @@ export function applyTheme(name) {
     draw();
 }
 export async function loadRoom() {
-    try {
-        const events = await ZamWidget.readEvents(EVENT_TYPE, 600);
-        events
-            .slice()
-            .sort(
-                (a, b) =>
-                    (Number(a.origin_server_ts) || 0) -
-                    (Number(b.origin_server_ts) || 0),
-            )
-            .forEach((ev) => ingest(ev, false));
-    } catch (e) {
-        showLobbyNote("Could not load the games in this room.", true);
-    }
-    try {
-        const reds = await ZamWidget.readEvents("m.room.redaction", 400);
-        reds.slice()
-            .sort(
-                (a, b) =>
-                    (Number(a.origin_server_ts) || 0) -
-                    (Number(b.origin_server_ts) || 0),
-            )
-            .forEach(ingestRedaction);
-    } catch (e) {
-        /* no redactions to read */
-    }
+    // The games read is what the lobby waits for. The redactions are read at the same
+    // time and applied after the games, so a deleted game never stays listed.
+    const gamesRead = ZamWidget.readEvents(EVENT_TYPE, 600)
+        .then((events) => {
+            events
+                .slice()
+                .sort(
+                    (a, b) =>
+                        (Number(a.origin_server_ts) || 0) -
+                        (Number(b.origin_server_ts) || 0),
+                )
+                .forEach((ev) => ingest(ev, false));
+        })
+        .catch(() =>
+            showLobbyNote("Could not load the games in this room.", true),
+        )
+        .then(() => {
+            // The host answers once its search of the room is over, so only now may an empty list say there are no games.
+            markGamesRead();
+            renderLobby();
+        });
+    const redsRead = ZamWidget.readEvents("m.room.redaction", 400).catch(
+        () => [],
+    );
+    await gamesRead;
+    const reds = await redsRead;
+    reds.slice()
+        .sort(
+            (a, b) =>
+                (Number(a.origin_server_ts) || 0) -
+                (Number(b.origin_server_ts) || 0),
+        )
+        .forEach(ingestRedaction);
     revealDue();
     renderLobby();
 }

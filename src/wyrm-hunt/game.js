@@ -329,8 +329,9 @@ ZamWidget.ready.then(async () => {
             "Zam did not allow this widget to send moves, so you can only watch.",
             true,
         );
+    // The members read runs alongside the games read; names fill in when it returns.
     if (ZamWidget.hasCapability(CAP_MEMBERS)) {
-        const members = hostRequest("org.matrix.msc2876.read_events", {
+        hostRequest("org.matrix.msc2876.read_events", {
             type: "m.room.member",
             state_key: true,
         })
@@ -340,11 +341,9 @@ ZamWidget.ready.then(async () => {
                 renderLobby();
                 if (view.gid) refresh();
             })
-            .catch(() => {});
-        await Promise.race([
-            members,
-            new Promise((ok) => setTimeout(ok, 2000)),
-        ]);
+            .catch(() => {
+                /* usernames instead */
+            });
     }
     await loadRoom();
     if (startLaunch) launch(startLaunch);
