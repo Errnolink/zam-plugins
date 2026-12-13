@@ -9,7 +9,7 @@
                 "format": 1,
                 "id": "com.zam.last-card",
                 "name": "Last Card",
-                "version": "1.1.2",
+                "version": "1.1.3",
                 "description": "A colour-matching shedding card game for 2 to 6 players in the room, with skips, reverses, draw cards and wilds. Shed your hand first, and call your last card before someone catches you.",
                 "author": "Zam",
                 "capabilities": [
@@ -3062,6 +3062,28 @@
                         })
                         .catch(() => {});
                 }
+                // A quick read of the newest few events runs alongside the full read below and
+                // fills the lobby at once; the full read then adds the older games. From the quick
+                // read only games that start inside it are taken: an older game's later events
+                // alone would build it from the middle.
+                ZamWidget.readEvents(EVENT_TYPE, 300)
+                    .then((events) => {
+                        if (!lobbySearching) return;
+                        const whole = new Set();
+                        for (const ev of events) {
+                            const c = ev && ev.content;
+                            if (c && c.kind === "new" && typeof c.game === "string") whole.add(c.game);
+                        }
+                        if (whole.size === 0) return;
+                        events
+                            .filter((ev) => whole.has(ev.content && ev.content.game))
+                            .sort((a, b) => (Number(a.origin_server_ts) || 0) - (Number(b.origin_server_ts) || 0))
+                            .forEach((ev) => ingest(ev, false));
+                        renderLobby();
+                    })
+                    .catch(() => {
+                        /* the full read reports failures */
+                    });
                 // The games read is what the lobby waits for. The redactions are read at the same
                 // time and applied after the games, so a deleted game never stays listed.
                 const gamesRead = ZamWidget.readEvents(EVENT_TYPE, 2000)
