@@ -2,7 +2,7 @@
 // victory celebration (mixed into Board.prototype by board3d.js).
 
 import * as THREE from "three";
-import { DWARF_IDLE, miniBase, DWARF_SHIELD, DWARF_PARTS, addHorns, addNetRoll, tuckBeard, assembleDwarf, DWARF_HEIGHT } from "./models.js";
+import { DWARF_IDLE, DWARF_SHIELD, DWARF_HEIGHT, buildDwarfFigure } from "./models.js";
 import { turnAngle, yawTowards, smooth, hexCentre, aimBone } from "./geometry.js";
 
 // A dead dwarf lies this far from its hex's centre (the hex's inner radius is about 0.87),
@@ -25,22 +25,7 @@ export const dwarfMethods = {
         const clips = {};
         for (const clip of m.barbarian.animations) clips[clip.name] = clip;
         const build = (i, info) => {
-            const { root, bones } = assembleDwarf(m, DWARF_PARTS[i]);
-            if (i === 1) {
-                addHorns(bones);
-                tuckBeard(root.getObjectByName("Barbarian_Head"));
-            }
-            if (i === 2) addNetRoll(bones);
-            const box = new THREE.Box3().setFromObject(root, true);
-            const k = DWARF_HEIGHT / (box.max.y - box.min.y);
-            root.scale.setScalar(k);
-            // a tip forward or back (rotation.x) is about the dwarf's own sideways axis
-            root.rotation.order = "YXZ";
-            root.position.y = 0.09;
-            const figure = new THREE.Group();
-            const base = miniBase(0.4, info.colour);
-            figure.add(base);
-            figure.add(root);
+            const { figure, root, bones, base } = buildDwarfFigure(m, i, info.colour);
             figure.visible = false;
             this.scene.add(figure);
             const mixer = new THREE.AnimationMixer(root);

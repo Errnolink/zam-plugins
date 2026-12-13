@@ -241,6 +241,30 @@ export function assembleDwarf(m, parts) {
     return { root, bones };
 }
 
+/**
+ * Builds dwarf `i` as the board shows it: the assembled parts, the Warden's horns and tucked
+ * beard, the Netter's net roll, scaled to DWARF_HEIGHT and standing on its miniature base.
+ */
+export function buildDwarfFigure(m, i, colour) {
+    const { root, bones } = assembleDwarf(m, DWARF_PARTS[i]);
+    if (i === 1) {
+        addHorns(bones);
+        tuckBeard(root.getObjectByName("Barbarian_Head"));
+    }
+    if (i === 2) addNetRoll(bones);
+    const box = new THREE.Box3().setFromObject(root, true);
+    const k = DWARF_HEIGHT / (box.max.y - box.min.y);
+    root.scale.setScalar(k);
+    // a tip forward or back (rotation.x) is about the dwarf's own sideways axis
+    root.rotation.order = "YXZ";
+    root.position.y = 0.09;
+    const figure = new THREE.Group();
+    const base = miniBase(0.4, colour);
+    figure.add(base);
+    figure.add(root);
+    return { figure, root, bones, base };
+}
+
 /** Horns for the Warden's helmet, like the horned helmets of the original game's dwarves. */
 export function addHorns(bones) {
     const head = bones.head;
