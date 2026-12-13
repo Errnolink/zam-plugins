@@ -204,7 +204,7 @@ export function checkClip(dragon, mixer, clip) {
         }
     }
     // a foot is on the ground while it is within 1.5 cm of its lowest point; within one such
-    // contact it must not move
+    // contact it must not move along the ground (moving up or down is not sliding)
     planted.forEach((bone, i) => {
         const low = Math.min(...tracks[i].map((s) => s.at.y));
         let anchor = null;
@@ -214,7 +214,7 @@ export function checkClip(dragon, mixer, clip) {
                 continue;
             }
             if (!anchor) anchor = s.at;
-            const drift = s.at.distanceTo(anchor);
+            const drift = Math.hypot(s.at.x - anchor.x, s.at.z - anchor.z);
             if (drift > 0.01) note("sliding: " + bone.name, drift, s.t);
         }
     });
