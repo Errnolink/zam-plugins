@@ -9,7 +9,7 @@
                 "format": 1,
                 "id": "com.zam.triad-clash",
                 "name": "Triad Clash",
-                "version": "1.5.2",
+                "version": "1.5.3",
                 "description": "An elemental card duel for two players in the room: Fire beats Ice, Ice beats Water, Water beats Fire. Bank three to win, with an invite card you can post to the chat.",
                 "author": "Zam",
                 "capabilities": [
@@ -2957,6 +2957,20 @@
             const T_BANK = 2550; // the winning card flies to the bank
             const T_BANK_END = 3100;
             const T_END = 3500;
+// When one animation state hands over to the next (idle to a round, a round to idle, a round to the next
+// round's cards), the figures and cards ease from where the outgoing state left them over this many ms.
+            const BLEND_MS = 180;
+            /**
+             * The weight of the incoming state at now, eased from 0 at the hand-over to 1 once BLEND_MS have passed
+             * (1 when there is no blend). b is { g, anim, now, drop, at, clock } or null: the outgoing state as it was
+             * at the hand-over (g, anim and drop as paintArenaScene takes them, now in the outgoing clock), at the
+             * hand-over in the incoming clock, and clock the absolute time of it for the idle motion.
+             */
+            function blendE(b, now) {
+                if (!b) return 1;
+                const u = (now - b.at) / BLEND_MS;
+                return u <= 0 ? 0 : u >= 1 ? 1 : smooth(u);
+            }
 
             const caches = { bg: null };
             function bgLayer() {
@@ -3063,7 +3077,7 @@
                 const t = a ? now - a.start : 0;
                 ctx.setTransform(k, 0, 0, k, tf.dpr * tf.ox, tf.dpr * tf.oy);
                 ctx.drawImage(bgLayer().cv, 0, 0, BW, BH);
-                paintArenaScene(ctx, g, { anim: a, now, mySlot: slotOf(g, me), sd: sides(g), names: names(g) });
+                paintArenaScene(ctx, g, { anim: a, now, mySlot: slotOf(g, me), sd: sides(g), names: names(g), blend: view.blend });
                 // the tray: your hand
                 drawTray(g, a, t, now);
             }
@@ -3086,8 +3100,10 @@
              * The arena's scene (banks, fighters, the cards and the attack) painted into c, which is already
              * scaled to board units. The background is not included. o: { anim: { start, h } or null, now (ms),
              * mySlot (-1 for a spectator), sd ([slot on the left, slot on the right]), names ([name0, name1]),
-             * drop (optional, 0 to 1: the face-down cards dropping into the middle) }. The result depends only
-             * on g and o, so the live game and the replay both use it.
+             * drop (optional, 0 to 1: the face-down cards dropping into the middle), clock (optional: the absolute
+             * time for the idle motion, so that it runs on across the phases of a replay; default now), blend
+             * (optional: the outgoing state at a hand-over, see blendE) }. The result depends only on g and o, so
+             * the live game and the replay both use it.
              */
             function paintArenaScene(c, g, o) {
                 const a = o.anim;
@@ -3096,8 +3112,21 @@
                 const mySlot = o.mySlot;
                 const sd = o.sd;
                 const nm = o.names;
+                const b = o.blend || null;
+                const e = blendE(b, now); // 0 at the hand-over, 1 when the outgoing state no longer shows
+                const clock = o.clock === undefined ? now : o.clock;
+                const snapC = (v) => (c.snapClock ? c.snapClock(v) : v);
                 // the clock of the idle motion (sway, bob, sheen): a recording snaps it so that frames repeat
-                const tnow = c.snapClock ? c.snapClock(now) : now;
+                const tnow = snapC(clock);
+                // a card that drops from the idle bob into the round's middle eases from its bob (see below)
+                const carryY = [0, 0];
+                if (a && b && !b.anim && b.g.seed && !ended(b.g) && e < 1) {
+                    const outLift = b.drop === undefined ? 0 : (1 - b.drop) * 180;
+                    for (const side of [0, 1]) {
+                        const outY = MID.y - outLift + Math.sin(snapC(b.clock) / 420 + side) * 3;
+                        carryY[side] = (outY - MID.y) * (1 - e);
+                    }
+                }
                 // a small shake when an attack lands
                 let shake = [0, 0];
                 if (a && a.h.winner !== -1) {
@@ -3131,13 +3160,15 @@
                 for (const side of [0, 1]) {
                     const slot = sd[side];
                     const f = side === 0 ? 1 : -1;
-                    const pose = fighterPose(g, slot, now, a);
+                    let pose = fighterPose(g, slot, now, a);
+                    // the pose the outgoing state left the fighter in, eased into this one
+                    if (b && e < 1) pose = mixPose(pose, fighterPose(b.g, slot, b.now, b.anim), 1 - e);
                     const ice = iceOn(g, slot, a, t);
                     // a frozen fighter stops swaying
                     const still = ice && ice.grow >= 1 && ice.melt < 0.6;
                     c.layer?.("fighter" + side);
                     c.globalAlpha = g.players[slot] ? 1 : 0.35;
-                    pts[side] = drawFighter(c, FIGHTER_X[side], GROUND, f, pose, BAND[slot], still ? 0 : c.snapClock ? c.snapClock(now + side * 900) : now + side * 900);
+                    pts[side] = drawFighter(c, FIGHTER_X[side], GROUND, f, pose, BAND[slot], still ? 0 : snapC(clock + side * 900));
                     if (ice) drawIceBlock(c, FIGHTER_X[side], GROUND, f, ice.grow, ice.melt, tnow);
                     // name under the feet
                     c.font = "700 17px system-ui, sans-serif";
@@ -3153,9 +3184,15 @@
                 }
 
                 // the cards in the middle
-                if (a) drawRound(c, g, a, t, sd, pts, { mySlot, now: tnow });
-                else if (g.seed && !ended(g)) {
-                    if (g.fx) banner(c, fxText(g, g.fx, mySlot) + " this round", 0.92, g.fx);
+                if (a) {
+                    // the outgoing state's words fade out as the round starts
+                    if (b && !b.anim && e < 1 && b.g.seed && !ended(b.g) && b.g.fx)
+                        banner(c, fxText(b.g, b.g.fx, mySlot) + " this round", 0.92 * (1 - e), b.g.fx);
+                    drawRound(c, g, a, t, sd, pts, { mySlot, now: tnow, carryY });
+                } else if (g.seed && !ended(g)) {
+                    // after a round, the words fade in
+                    const fade = b && b.anim ? e : 1;
+                    if (g.fx) banner(c, fxText(g, g.fx, mySlot) + " this round", 0.92 * fade, g.fx);
                     c.layer?.("cards");
                     const cm = g.commits.get(g.round) || [null, null];
                     const lift = o.drop === undefined ? 0 : (1 - o.drop) * 180;
@@ -3210,7 +3247,10 @@
                 c.restore();
             }
 
-            /** The animated part of a round. o: { mySlot, now } (now is the clock the cards' sheen uses). */
+            /**
+             * The animated part of a round. o: { mySlot, now } (now is the clock the cards' sheen uses), carryY
+             * (optional, per side: a vertical offset the card eases out of when the round starts).
+             */
             function drawRound(c, g, a, t, sd, pts, o) {
                 const h = a.h;
                 const mySlot = o.mySlot;
@@ -3219,7 +3259,7 @@
                     const slot = sd[side];
                     const card = h.cards[slot];
                     let x = MID.x[side],
-                        y = MID.y,
+                        y = MID.y + (o.carryY ? o.carryY[side] : 0),
                         w = MID.w,
                         hh = MID.h;
                     const won = h.winner === slot;
@@ -3345,6 +3385,10 @@
                 if (!view.gid || document.hidden) return;
                 const a = view.anim;
                 if (a && performance.now() - a.start >= T_END) {
+                    // the round's animation hands over to the idle pose: blend from where it ended
+                    const end = a.start + T_END;
+                    const gNow = current();
+                    view.blend = gNow ? { g: gNow, anim: a, now: end, drop: undefined, at: end, clock: end } : null;
                     view.anim = null;
                     renderGameUi();
                 }
@@ -3418,7 +3462,11 @@
             }
             function playLast(g) {
                 if (!g.last) return;
-                view.anim = { start: performance.now(), h: g.last };
+                // the round hands over from the idle pose (or from the round still playing): blend from it
+                const t0 = performance.now();
+                const from = view.anim ? { g, anim: view.anim, now: t0, drop: undefined } : { g, anim: null, now: t0, drop: undefined };
+                view.blend = Object.assign(from, { at: t0, clock: t0 });
+                view.anim = { start: t0, h: g.last };
                 roundSounds(g, g.last);
                 view.shownRound = g.last.round;
                 storeSet(seenKey(g.gid), String(g.last.round));
@@ -4285,19 +4333,38 @@
                     c.save();
                     c.layer?.("background");
                     paintArena(c, BW, ARENA_H, GROUND);
+                    // Each hand-over blends from the outgoing state as it stood then (see blendE). Its clock is the
+                    // absolute replay time, so the idle motion runs on across the phases instead of restarting.
                     if (ms < REPLAY_LEAD) {
-                        paintArenaScene(c, lead, Object.assign({ anim: null, now: ms }, base));
+                        paintArenaScene(c, lead, Object.assign({ anim: null, now: ms, clock: ms }, base));
                         banner(c, title, Math.min(1, ms / 250, (REPLAY_LEAD - ms) / 250), null);
                     } else if (ms < holdAt) {
                         const k = Math.floor((ms - REPLAY_LEAD) / ROUND);
                         const into = ms - roundAt(k);
                         if (into < REPLAY_PRE) {
-                            paintArenaScene(c, states[k], Object.assign({ anim: null, now: into, drop: smooth(into / REPLAY_PRE) }, base));
+                            // the cards drop in, after the lead (round 1) or the previous round's animation
+                            const from =
+                                k === 0
+                                    ? { g: lead, anim: null, now: 0, drop: undefined, at: 0, clock: REPLAY_LEAD }
+                                    : { g: states[k], anim: { start: 0, h: hist[k - 1] }, now: T_END, drop: undefined, at: 0, clock: roundAt(k) };
+                            paintArenaScene(
+                                c,
+                                states[k],
+                                Object.assign({ anim: null, now: into, drop: smooth(into / REPLAY_PRE), clock: ms, blend: from }, base)
+                            );
                         } else {
-                            paintArenaScene(c, states[k + 1], Object.assign({ anim: { start: 0, h: hist[k] }, now: into - REPLAY_PRE }, base));
+                            // the round's animation starts from the face-down cards dropped in the middle
+                            const from = { g: states[k], anim: null, now: REPLAY_PRE, drop: 1, at: 0, clock: roundAt(k) + REPLAY_PRE };
+                            paintArenaScene(
+                                c,
+                                states[k + 1],
+                                Object.assign({ anim: { start: 0, h: hist[k] }, now: into - REPLAY_PRE, clock: ms, blend: from }, base)
+                            );
                         }
                     } else {
-                        paintArenaScene(c, end, Object.assign({ anim: null, now: ms - holdAt }, base));
+                        // the end position starts from the last round's animation
+                        const from = N ? { g: end, anim: { start: 0, h: hist[N - 1] }, now: T_END, drop: undefined, at: 0, clock: holdAt } : null;
+                        paintArenaScene(c, end, Object.assign({ anim: null, now: ms - holdAt, clock: ms, blend: from }, base));
                         // in the empty middle of the arena, clear of the winning cards in the banks
                         if (result) banner(c, result, Math.min(1, (ms - holdAt) / 250), null, RESULT_BANNER_TOP);
                     }
@@ -4379,9 +4446,7 @@
             // stored once in its own coordinates and placed with a transform. A layer's picture for a frame is
             // stored once as well and shown for its frames with a discrete display animation, so the file loops
             // with the frames of the MP4 and has no sound. A real canvas ignores all of these calls.
-            // 30 fps, the same rate as the MP4, so both exports show the same motion. At 15 fps every step of a
-            // card's move or a hit was a visible jump in the SVG. The file's size grows with the frame count.
-            const SVG_FPS = 30;
+            const SVG_FPS = 15;
             // The idle clock (the sway and bob of a standing fighter, the sheen and glow of a power card) is snapped
             // to this grid, so that frames repeat. The sheen cycle (2600 ms) is 5 steps; the sway is about 6 a period.
             const SVG_CLOCK_STEP = 520;
