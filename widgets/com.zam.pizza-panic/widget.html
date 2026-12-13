@@ -9,7 +9,7 @@
                 "format": 1,
                 "id": "com.zam.pizza-panic",
                 "name": "Pizza Panic",
-                "version": "1.0.1",
+                "version": "1.0.2",
                 "description": "Multiplayer pizza counter for up to eight chefs: paint the sauce, drag the cheese and toppings onto the pizzas and ship them from the lead slot, with the Tarantella Napoletana looping in the background, in a timed round or a speeding-up survival shift.",
                 "author": "Zam",
                 "capabilities": [
@@ -1938,9 +1938,16 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 fillList($("open-games"), $("open-empty"), open);
                 fillList($("done-games"), $("done-empty"), done.slice(0, 10));
             }
+            // Until the room's games have been read, an empty list says it is searching.
+            let lobbySearching = true;
+            function setEmpty(empty, items) {
+                if (empty.dataset.idle === undefined) empty.dataset.idle = empty.textContent.trim();
+                empty.textContent = items.length === 0 && lobbySearching ? "Looking for games..." : empty.dataset.idle;
+            }
             function fillList(ul, empty, items) {
                 ul.textContent = "";
                 empty.hidden = items.length > 0;
+                setEmpty(empty, items);
                 for (const g of items) {
                     const st2 = gameStatus(g);
                     const li = el("li");
@@ -4159,33 +4166,36 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
             ZamWidget.ready.then(async () => {
                 if (!ZamWidget.hasCapability(CAP_SEND)) showLobbyNote("Zam did not allow this widget to send, so you can only watch.", true);
                 if (ZamWidget.hasCapability(CAP_MEMBERS)) {
-                    const members = hostRequest("org.matrix.msc2876.read_events", { type: "m.room.member", state_key: true })
+                    hostRequest("org.matrix.msc2876.read_events", { type: "m.room.member", state_key: true })
                         .then((r) => {
                             if (!r || !Array.isArray(r.events)) return;
                             r.events.forEach(takeMember);
                             renderAll();
                         })
                         .catch(() => {});
-                    await Promise.race([members, new Promise((ok) => setTimeout(ok, 2000))]);
                 }
-                try {
-                    const events = await ZamWidget.readEvents(EVENT_TYPE, 600);
-                    events
-                        .slice()
-                        .sort((a, b) => (Number(a.origin_server_ts) || 0) - (Number(b.origin_server_ts) || 0))
-                        .forEach((ev) => ingest(ev));
-                } catch (e) {
-                    showLobbyNote("Could not load the rounds in this room.", true);
-                }
-                try {
-                    const reds = await ZamWidget.readEvents("m.room.redaction", 400);
-                    reds
-                        .slice()
-                        .sort((a, b) => (Number(a.origin_server_ts) || 0) - (Number(b.origin_server_ts) || 0))
-                        .forEach(ingestRedaction);
-                } catch (e) {
-                    /* no redactions to read */
-                }
+                // The games read is what the lobby waits for. The redactions are read at the same
+                // time and applied after the games, so a deleted game never stays listed.
+                const gamesRead = ZamWidget.readEvents(EVENT_TYPE, 600)
+                    .then((events) => {
+                        events
+                            .slice()
+                            .sort((a, b) => (Number(a.origin_server_ts) || 0) - (Number(b.origin_server_ts) || 0))
+                            .forEach((ev) => ingest(ev));
+                    })
+                    .catch(() => showLobbyNote("Could not load the rounds in this room.", true))
+                    .then(() => {
+                        // The host answers once its search of the room is over, so only now may an empty list say there are no games.
+                        lobbySearching = false;
+                        renderLobby();
+                    });
+                const redsRead = ZamWidget.readEvents("m.room.redaction", 400).catch(() => []);
+                await gamesRead;
+                const reds = await redsRead;
+                reds
+                    .slice()
+                    .sort((a, b) => (Number(a.origin_server_ts) || 0) - (Number(b.origin_server_ts) || 0))
+                    .forEach(ingestRedaction);
                 renderLobby();
                 if (startLaunch) launch(startLaunch);
                 else {
