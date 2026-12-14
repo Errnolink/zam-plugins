@@ -33,7 +33,13 @@
         ctx.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * view.ox, dpr * view.oy);
         // noUndo: the card shows the kitchen, not the controls
         const ext = { l: -view.ox / sc, r: W + view.ox / sc, t: -view.oy / sc, b: (ch - view.oy) / sc, noUndo: true };
-        drawKitchen(T, ext);
+        // no names on the bottles or the trays: the card is a picture, not the controls
+        artNoLabels = true;
+        try {
+            drawKitchen(T, ext);
+        } finally {
+            artNoLabels = false;
+        }
         drawBelt(T, ext, 0, false);
         // dough, a hot pizza with mushrooms and olives, a tomato pizza with pepperoni
         const pz = [

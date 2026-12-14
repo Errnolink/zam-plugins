@@ -1578,6 +1578,7 @@
             let hits = [];
             let hudAt = 0;
             let beltPos = 0; // how far the belt surface has travelled, in world units
+            let artNoLabels = false; // set by dev/render-art.js: the invite card has no ingredient names
             function resize() {
                 const r = $("stage").getBoundingClientRect();
                 const dpr = window.devicePixelRatio || 1;
@@ -1879,14 +1880,16 @@
                 ctx.fill();
                 ctx.stroke();
                 // paper label band with the sauce name
-                ctx.fillStyle = "#fff5dc";
-                rr(-16, -12, 32, 20, 3);
-                ctx.fill();
-                ctx.fillStyle = S.color;
-                ctx.font = "700 9px 'Segoe UI', system-ui, sans-serif";
-                ctx.textAlign = "center";
-                ctx.fillText(S.name, 0, 2, 29);
-                ctx.textAlign = "left";
+                if (!artNoLabels) {
+                    ctx.fillStyle = "#fff5dc";
+                    rr(-16, -12, 32, 20, 3);
+                    ctx.fill();
+                    ctx.fillStyle = S.color;
+                    ctx.font = "700 9px 'Segoe UI', system-ui, sans-serif";
+                    ctx.textAlign = "center";
+                    ctx.fillText(S.name, 0, 2, 29);
+                    ctx.textAlign = "left";
+                }
                 ctx.restore();
             }
             function drawPizza(x, y, r, sauce, cheese, counts, T, cov) {
@@ -2145,7 +2148,7 @@
                 }
                 ctx.restore();
                 const label = type === -1 ? "Cheese" : TOPPINGS[type].name;
-                paperTag(label, cx, COUNTER_Y + 3, T, 11);
+                if (!artNoLabels) paperTag(label, cx, COUNTER_Y + 3, T, 11);
                 if (canPlay()) hits.push({ x, y: BIN_Y, w: BIN_W, h: BIN_H, kind: type === -1 ? "cheese" : "tray", id: type === -1 ? 0 : type });
             }
             function drawKitchen(T, ext) {
@@ -2262,7 +2265,7 @@
                     } else {
                         drawBottle(x + DISP_W / 2, DISP_Y + DISP_H / 2, s, 0, T.metal);
                     }
-                    paperTag(SAUCES[s].name, x + DISP_W / 2, COUNTER_Y + 3, T, 10);
+                    if (!artNoLabels) paperTag(SAUCES[s].name, x + DISP_W / 2, COUNTER_Y + 3, T, 10);
                     if (canPlay() && !missing) hits.push({ x, y: DISP_Y, w: DISP_W, h: DISP_H, kind: "sauce", id: s });
                 }
                 // topping bins on the counter
