@@ -93,7 +93,15 @@ export function boardPick(clientX, clientY) {
 }
 /** A tap on board hex (q, r): places a dwarf, or picks a target of the play. */
 export function tapHex(q, r) {
-    pick({ type: "tap", q, r });
+    const placedBefore = placedCount();
+    if (!pick({ type: "tap", q, r }) || turnState() !== "placing") return;
+    const placed = placedCount();
+    // a figure set down on the table, or picked up again
+    if (placed > placedBefore) sound("stamp", { v: 0.8 });
+    else if (placed < placedBefore) sound("unpick", { v: 0.6 });
+}
+function placedCount() {
+    return picks().place.filter(Boolean).length;
 }
 export function sendChosen() {
     const ctx = picks();

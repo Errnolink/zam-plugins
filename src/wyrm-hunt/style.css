@@ -566,12 +566,13 @@ body:has(.game.ended) #stage canvas.board3d {
     display: flex;
     align-items: center;
     gap: 4px;
-    padding: 1px 7px 1px 3px;
-    border-radius: 4px;
+    /* the seal circle gets the same 3px on every side */
+    padding: 3px 8px 3px 3px;
+    border-radius: 6px;
     background: rgba(16, 12, 9, 0.62);
     color: #f3e6c8;
     font-size: 13px;
-    line-height: 18px;
+    line-height: 17px;
     white-space: nowrap;
     box-shadow:
         inset 0 0 0 1px rgba(243, 230, 200, 0.14),
@@ -590,7 +591,7 @@ body:has(.game.ended) #stage canvas.board3d {
 }
 /* the dragon's tag: wounds left, with a blood drop */
 .board3d-label.dragon {
-    padding: 1px 7px;
+    padding: 3px 8px;
 }
 .board3d-label.dragon::after {
     content: "";
@@ -928,21 +929,24 @@ body:has(.game.ended) #stage canvas.board3d {
 
 /* ==== Game: top bar, status, timer =================================================================== */
 
+/* the player chips sit in the middle column, so they are centred on the screen whatever the
+   widths of the back button and the tools */
 .game .topbar {
     position: absolute;
     left: 12px;
     right: 12px;
     top: 10px;
-    display: flex;
-    align-items: flex-start;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: start;
     gap: 8px;
     pointer-events: none;
 }
 .topbar > * {
     pointer-events: auto;
+    justify-self: start;
 }
 .topbar .players {
-    flex: 1;
     display: flex;
     justify-content: center;
     gap: 12px;
@@ -950,6 +954,7 @@ body:has(.game.ended) #stage canvas.board3d {
 }
 .topbar .tools {
     position: relative;
+    justify-self: end;
 }
 .tools .tool-list {
     display: flex;
@@ -1472,20 +1477,23 @@ button.lrow.pick:hover {
     background-size: 220px, 100% 100%;
     box-shadow: inset 0 0 0 0.07em rgba(20, 8, 4, 0.35);
 }
+/* an option: its seal, its name and its value, in one line from the left. Everything that says
+   what the option does sits at the left, so it stays readable when the next card covers the
+   right of this one */
 .card .opt {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
+    display: flex;
     align-items: center;
-    column-gap: 0.4em;
+    gap: 0.45em;
 }
 .card .opt .wax {
+    flex: none;
     --size: 1.8em;
 }
 .card .opt .name {
     font: 700 1.12em/1.1 "Almendra", serif;
 }
 .card .opt .val {
-    font-size: 1.5em;
+    font-size: 1.4em;
     line-height: 1;
     color: var(--side-deep);
 }
@@ -1496,7 +1504,7 @@ button.lrow.pick:hover {
     font-size: 1.3em;
 }
 .card .text.single .opt .val {
-    font-size: 1.8em;
+    font-size: 1.65em;
 }
 .card .or {
     display: flex;
@@ -2417,13 +2425,16 @@ button.lrow.pick:hover {
     .game .log {
         display: none;
     }
+    /* a little larger than the orbs in the cards' corners */
     .game .actions {
         left: 10px;
         bottom: calc(var(--cw) * 1.4 + 30px);
-        padding: 7px 9px;
+        gap: 4px 5px;
+        padding: 5px 7px;
+        --paper-radius: 16px;
     }
     .actions .orb {
-        --size: 24px;
+        --size: 18px;
     }
     .game .pile {
         right: 10px;
@@ -2459,17 +2470,17 @@ button.lrow.pick:hover {
         --size: 28px;
     }
     /* at phone size the card's own scale makes the options too small to read: they get a
-       fixed size, and the name and value take the seal's room */
+       fixed size */
     .card .text {
         padding: 2px 6px;
         font-size: 11px;
     }
     .card .opt {
-        grid-template-columns: 1fr auto;
-        column-gap: 4px;
+        gap: 5px;
     }
-    .card .opt .wax {
-        display: none;
+    .card .opt .wax,
+    .card .text.single .opt .wax {
+        --size: 17px;
     }
     .card .opt .name,
     .card .text.single .opt .name {
