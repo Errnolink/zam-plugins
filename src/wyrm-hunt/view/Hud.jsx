@@ -121,8 +121,8 @@ export function Ribbon() {
 const DWARF_DECK_SIZE = cardIds(SIDE_DWARVES).length;
 
 /**
- * The hunt timer: the dwarves' cards left in deck and hand, seen edge-on as a stack that
- * shrinks towards the dragon's seal. When it is gone, the dragon wins.
+ * The hunt timer: the dwarves' cards left in deck and hand, as a bar that shrinks towards an
+ * hourglass on the dwarves' blue seal. When it is gone, the dragon wins.
  */
 export function HuntTimer() {
     let last = -1;
@@ -141,7 +141,7 @@ export function HuntTimer() {
                 title="Dwarf cards left in deck and hand. When they run out, the dragon wins."
                 style={{ "--left": String(left() / DWARF_DECK_SIZE) }}
             >
-                <Wax class="end" icon="dragon" />
+                <Wax class="end" kind="woad" icon="wait" />
                 <span class="groove">
                     <span class="track">
                         <span class="fill" />

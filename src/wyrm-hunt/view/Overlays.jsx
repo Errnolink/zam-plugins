@@ -63,7 +63,7 @@ const kw = (icon, text) => (
 
 /** The rules on torn pages, and the credits from the build. */
 const PAGES = [
-    ["Goal", "dragon", "", () => [<>Dwarves: fill all 11 wounds on the dragon.</>, <>Dragon: survive until the dwarves have spent all their cards (the stack under the top bar), or slay all three.</>]],
+    ["Goal", "dragon", "", () => [<>Dwarves: fill all 11 wounds on the dragon.</>, <>Dragon: survive until the dwarves have spent all their cards (the hourglass bar), or slay all three.</>]],
     [
         "Your turn",
         "wait",

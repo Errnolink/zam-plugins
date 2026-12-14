@@ -1048,7 +1048,7 @@ body:has(.game.ended) #stage canvas.board3d {
     font-size: 15px;
     color: var(--ink-2);
 }
-/* the hunt timer: a bar shrinking towards the dragon's seal. --left (0 to 1) is the share of
+/* the hunt timer: a bar shrinking towards the dwarves' hourglass seal. --left (0 to 1) is the share of
    the dwarves' cards still in deck and hand; the fill slides left under the seal as it shrinks */
 .fuse {
     position: absolute;
