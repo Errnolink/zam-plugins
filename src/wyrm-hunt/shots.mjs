@@ -35,7 +35,8 @@ const LOG = ["Computer played Step 1 / Shield (Step 1)", "Computer played Crossb
 /**
  * Each scene: the device, the side played, the hand, the pieces, and what to show:
  * "hand" (the cards), "card" (the picked card and its options), "page" (the whole screen)
- * or "art" (every baked card picture). `pick` picks that card; `hover` hovers its first option.
+ * or "art" (every baked card picture). `pick` picks that card; `hover` hovers its first option;
+ * `pending` is an attack waiting for the player's answer, and `tapHit` blocks its first hit.
  */
 const SCENES = {
     table: { device: DESKTOP, side: DRAGON, hand: DRAGON_HAND, show: "page" },
@@ -44,6 +45,8 @@ const SCENES = {
     choice: { device: DESKTOP, side: DRAGON, hand: DRAGON_HAND, pick: "bite 2/move 2", show: "card" },
     "choice-hover": { device: DESKTOP, side: DRAGON, hand: DRAGON_HAND, pick: "bite 2/move 2", hover: true, show: "card" },
     "dwarf-choice": { device: DESKTOP, side: DWARVES, hand: DWARF_HAND, pick: "strike 1/step 1", show: "card" },
+    // the dragon breathes fire on the Archer; the dwarves may block with a Shield card
+    "phone-block": { device: PHONE, side: DWARVES, hand: DWARF_HAND, pending: { attacker: DRAGON, defender: DWARVES, k: "fire", by: [], hits: [{ target: 0, dmg: 2 }], alloc: [] }, tapHit: true, show: "page" },
     "phone-choice": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, pick: "bite 2/move 2", show: "page" },
     art: { device: DESKTOP, side: DRAGON, hand: DRAGON_HAND, show: "art" },
 };
@@ -85,7 +88,7 @@ function seedRandom() {
 }
 
 /** Puts the open practice game into the scene's situation: the player's turn, with its hand and pieces. */
-function stage({ side, hand, pieces, log }) {
+function stage({ side, hand, pieces, log, pending }) {
     const w = window.wyrm;
     const g = w.curGame();
     // the computer must not move while the scene is set up
@@ -96,6 +99,10 @@ function stage({ side, hand, pieces, log }) {
     g.state = st;
     Object.assign(st, { phase: "play", turn: side, actionsUsed: 0, actionsMax: 2, dragonFirstDone: true, pending: null, needDiscard: 0, fx: [] });
     st.hands[side] = hand;
+    if (pending) {
+        st.pending = pending;
+        st.turn = pending.attacker;
+    }
     st.dragon.pos = pieces.dragon;
     pieces.dwarves.forEach((pos, i) => (st.dwarves[i].pos = pos));
     g.log = log;
@@ -113,7 +120,7 @@ async function shoot(browser, name, scene) {
     if (scene.side === DWARVES) await page.click("text=The Dwarves", { force: true });
     await page.click("text=Practice", { force: true });
     await page.waitForFunction(() => window.wyrm.curGame() && window.wyrm.curGame().state);
-    await page.evaluate(stage, { side: scene.side, hand: cardIds(scene.hand), pieces: PIECES, log: LOG });
+    await page.evaluate(stage, { side: scene.side, hand: cardIds(scene.hand), pieces: PIECES, log: LOG, pending: scene.pending });
     // the pieces glide to their places and the cards fly in from the deck
     await page.waitForTimeout(2500);
 
@@ -123,6 +130,10 @@ async function shoot(browser, name, scene) {
         await page.waitForTimeout(600);
     }
     if (process.env.PROBE) console.log(await page.evaluate(process.env.PROBE));
+    if (scene.tapHit) {
+        await page.click(".hit");
+        await page.waitForTimeout(600);
+    }
     if (scene.hover) {
         await page.hover(".card .choice");
         await page.waitForTimeout(400);
