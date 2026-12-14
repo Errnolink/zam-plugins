@@ -192,7 +192,7 @@ export function Deck() {
                     <span class="back" />
                     <span class="back" />
                     <span class="back">
-                        <Wax kind={m().side ? "woad" : ""} icon={m().side ? "dwarf" : "dragon"} />
+                        <CardBackEmblem side={m().side} />
                     </span>
                     <span class="paper flat count-tag">
                         <span class="num">{m().count}</span>
@@ -233,5 +233,17 @@ export function HandCount() {
                 </span>
             )}
         </Show>
+    );
+}
+
+/** The medallion on the back of a side's cards: the dragon's head, or a shield over crossed axes for the dwarves. */
+function CardBackEmblem(props) {
+    return (
+        <span class="emblem">
+            <Show when={props.side} fallback={<Icon name="dragon" />}>
+                <Icon name="rally" class="under" />
+                <Icon name="shield" />
+            </Show>
+        </span>
     );
 }

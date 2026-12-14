@@ -1648,26 +1648,38 @@ button.lrow.pick:hover {
     cursor: default;
 }
 .deck .back {
+    --side: var(--crimson);
+    --side-hi: var(--crimson-hi);
+    --side-deep: var(--crimson-deep);
     position: absolute;
     inset: 0;
     display: grid;
     place-items: center;
     border-radius: 9px;
-    border: 3px solid var(--crimson);
+    border: 3px solid var(--side);
+    /* a gilt lattice on the side's deep colour, lighter towards the middle */
     background:
-        var(--fibres),
-        repeating-linear-gradient(45deg, rgba(91, 68, 41, 0.14) 0 2px, transparent 2px 9px),
-        repeating-linear-gradient(-45deg, rgba(91, 68, 41, 0.14) 0 2px, transparent 2px 9px),
-        radial-gradient(circle, var(--paper-1), var(--paper-2) 80%, var(--paper-3));
-    background-size: 220px, auto, auto, 100% 100%;
+        repeating-linear-gradient(45deg, rgba(244, 216, 138, 0.13) 0 1px, transparent 1px 10px),
+        repeating-linear-gradient(-45deg, rgba(244, 216, 138, 0.13) 0 1px, transparent 1px 10px),
+        radial-gradient(circle, var(--side) 0%, var(--side-deep) 85%);
     box-shadow:
-        inset 0 0 0 2px var(--paper-1),
+        inset 0 0 0 2px var(--side-deep),
         0 1px 0 rgba(40, 22, 8, 0.5),
         0 4px 8px rgba(0, 0, 0, 0.3);
     transition: transform 0.2s var(--ease-paper);
 }
 .deck.dwarves .back {
-    border-color: var(--woad);
+    --side: var(--woad);
+    --side-hi: var(--woad-hi);
+    --side-deep: var(--woad-deep);
+}
+/* a thin gilt frame inside the edge */
+.deck .back::before {
+    content: "";
+    position: absolute;
+    inset: 5px;
+    border: 1px solid rgba(244, 216, 138, 0.6);
+    border-radius: 5px;
 }
 .deck .back:nth-child(1) {
     transform: translate(5px, 5px) rotate(3deg);
@@ -1675,8 +1687,32 @@ button.lrow.pick:hover {
 .deck .back:nth-child(2) {
     transform: translate(2px, 2px) rotate(-2deg);
 }
-.deck .back .wax {
-    --size: 44%;
+/* the medallion: a gilt ring holding the side's emblem, struck in gold */
+.deck .emblem {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 64%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    color: var(--gilt-hi);
+    background: radial-gradient(circle at 40% 35%, var(--side-hi), var(--side) 55%, var(--side-deep));
+    box-shadow:
+        0 0 0 2px var(--gilt),
+        0 0 0 4px var(--side-deep),
+        0 0 0 5px rgba(244, 216, 138, 0.5),
+        inset 0 2px 4px rgba(0, 0, 0, 0.45);
+}
+.deck .emblem .icon {
+    grid-area: 1 / 1;
+    width: 66%;
+    height: 66%;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.6));
+}
+.deck .emblem .icon.under {
+    width: 88%;
+    height: 88%;
+    opacity: 0.55;
 }
 .deck.ready:hover .back:nth-child(3) {
     transform: translateY(-10px) rotate(-1deg);
