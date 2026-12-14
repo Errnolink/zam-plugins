@@ -1358,12 +1358,17 @@ button.lrow.pick:hover {
     position: absolute;
     left: 22px;
     bottom: 22px;
+    /* one column per orb, so a single orb sits in the middle; with three, two rows */
     display: grid;
-    grid-template-columns: auto auto;
+    grid-auto-flow: column;
     justify-items: center;
     gap: 6px 8px;
     padding: 10px 12px;
     --paper-radius: 24px;
+}
+.actions.three {
+    grid-auto-flow: row;
+    grid-template-columns: auto auto;
 }
 .actions .orb {
     --size: 32px;
@@ -1544,6 +1549,11 @@ button.lrow.pick:hover {
 .card.sel {
     filter: drop-shadow(0 0 0.2em var(--gilt-hi)) drop-shadow(0 0 0.6em rgba(244, 216, 138, 0.7)) var(--lift-1);
 }
+@property --reach {
+    syntax: "<percentage>";
+    inherits: false;
+    initial-value: 34%;
+}
 /* a picked card with two options: a glowing square for each above it, edge to edge across the
    card's width. The light gathers at the gap between them and fades outwards; the hovered one
    brightens and grows. */
@@ -1574,8 +1584,8 @@ button.lrow.pick:hover {
     pointer-events: none;
 }
 .card .choice {
-    --glow: rgba(255, 206, 92, 0.6);
-    --glow-far: rgba(255, 170, 50, 0.2);
+    --glow: rgba(255, 206, 92, 0.5);
+    --reach: 34%;
     flex: 1;
     aspect-ratio: 1;
     min-width: 0;
@@ -1585,35 +1595,34 @@ button.lrow.pick:hover {
     justify-content: center;
     gap: 0.2em;
     padding: 0;
-    border: 1px solid rgba(255, 220, 140, 0.45);
-    border-radius: 0.5em;
-    background: radial-gradient(ellipse 130% 95% at var(--from) 50%, var(--glow), var(--glow-far) 60%, transparent 100%), rgba(30, 18, 6, 0.82);
+    border: 0;
+    /* drawn from the divider towards the outer edge */
+    background: linear-gradient(to var(--towards), var(--glow), transparent var(--reach));
     color: #fff4d6;
     font: 700 1.1em "Almendra", serif;
-    text-shadow: 0 1px 2px #1a0e04, 0 0 6px #1a0e04;
+    text-shadow:
+        0 1px 2px #1a0e04,
+        0 0 6px #1a0e04,
+        0 0 12px rgba(26, 14, 4, 0.8);
     cursor: pointer;
-    filter: saturate(0.85);
     transition:
         scale 0.15s var(--ease-settle),
-        filter 0.15s,
-        border-color 0.15s;
+        --reach 0.15s;
 }
-/* each square's light comes from the divider's side */
+/* each square's light starts at the divider and fades outwards */
 .card .choice:first-child {
-    --from: 100%;
+    --towards: left;
     transform-origin: 100% 100%;
 }
 .card .choice:last-child {
-    --from: 0%;
+    --towards: right;
     transform-origin: 0% 100%;
 }
 .card .choice:hover,
 .card .choice:focus-visible {
-    --glow: rgba(255, 214, 96, 0.9);
-    --glow-far: rgba(255, 170, 40, 0.38);
+    --glow: rgba(255, 214, 96, 0.85);
+    --reach: 70%;
     scale: 1.08;
-    filter: saturate(1.35) brightness(1.08);
-    border-color: #ffe7a6;
     outline: none;
 }
 .card .choice .wax {
@@ -1870,6 +1879,11 @@ button.lrow.pick:hover {
     align-items: center;
     gap: 12px;
     pointer-events: none;
+}
+/* while a picked card shows its options, the tray waits above them: the card stands raised
+   (about 1.9 card widths tall) with its option squares on top */
+.game .tray.choosing {
+    bottom: calc(var(--cw) * 2.5 + 24px);
 }
 .tray > * {
     pointer-events: auto;
@@ -2273,42 +2287,47 @@ button.lrow.pick:hover {
         --size: 24px;
     }
     .game .ribbon {
-        top: 54px;
+        top: 52px;
         min-width: 0;
         width: calc(100vw - 20px);
-        padding: 5px 28px 6px;
+        padding: 3px 26px 4px;
     }
     .ribbon .status {
-        font-size: 17px;
+        font-size: 15px;
     }
     .ribbon .hint {
-        font-size: 13px;
+        font-size: 12px;
+        line-height: 1.25;
     }
     .fuse {
-        top: 116px;
+        top: 100px;
         width: calc(100vw - 28px);
     }
+    .fuse .end {
+        --size: 30px;
+    }
+    /* the ledgers share a row under the timer, one row per area or dwarf */
     .ledgers {
         left: 8px;
         right: 8px;
-        top: 160px;
+        top: 136px;
         gap: 6px;
     }
     .ledger {
         flex: 1;
         width: auto;
-        padding: 7px 8px 8px;
+        padding: 5px 8px 6px;
     }
     .ledger-title {
-        font-size: 15px;
+        font-size: 14px;
     }
     .ledger-head .wax {
-        --size: 24px;
+        --size: 20px;
     }
     .lrow {
         grid-template-columns: 16px auto;
         justify-content: start;
-        min-height: 24px;
+        min-height: 21px;
         gap: 6px;
     }
     .lrow .name {
@@ -2319,7 +2338,7 @@ button.lrow.pick:hover {
         height: 16px;
     }
     .lrow .wax {
-        --size: 17px;
+        --size: 16px;
         font-size: 9px;
     }
     .slot {
@@ -2356,6 +2375,9 @@ button.lrow.pick:hover {
     .game .tray {
         bottom: calc(var(--cw) * 1.4 + 40px);
         max-width: calc(100vw - 150px);
+    }
+    .game .tray.choosing {
+        bottom: calc(var(--cw) * 2.5 + 20px);
     }
     .tray .buttons {
         flex-wrap: wrap;

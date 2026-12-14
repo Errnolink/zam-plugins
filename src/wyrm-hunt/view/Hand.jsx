@@ -267,7 +267,7 @@ export function HandCount() {
         <Show when={model()}>
             {(m) => (
                 <span class={"paper flat hand-count" + (m().held > HAND_MAX ? " full" : "")} title={"Cards in your hand, of the " + HAND_MAX + " you may keep at the end of an action"}>
-                    <Icon name="deck" />
+                    <Icon name="hand" />
                     <span class="num">
                         {m().held}/{HAND_MAX}
                     </span>

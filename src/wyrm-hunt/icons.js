@@ -14,6 +14,7 @@ import dwarf from "./icons/delapouite--dwarf-face.svg";
 import fire from "./icons/lorc--fire-breath.svg";
 import flight from "./icons/lorc--bat-wing.svg";
 import fury from "./icons/lorc--lightning-frequency.svg";
+import hand from "./icons/lorc--poker-hand.svg";
 import march from "./icons/skoll--footsteps.svg";
 import move from "./icons/lorc--footprint.svg";
 import net from "./icons/lorc--fishing-net.svg";
@@ -40,6 +41,7 @@ export const ICONS = {
     fire,
     flight,
     fury,
+    hand,
     guard: armor,
     march,
     move,

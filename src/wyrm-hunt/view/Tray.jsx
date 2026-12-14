@@ -58,7 +58,7 @@ function hitsOf(st, blocks, mine) {
 export function Tray() {
     const model = createMemo(trayModel, undefined, { equals: false });
     return (
-        <div class="tray">
+        <div class="tray" classList={{ choosing: !!model().choosing }}>
             <Switch>
                 <Match when={model().state === "hands"}>
                     <div class="buttons">
