@@ -39,8 +39,17 @@ try {
 let wantTrack = null; // the loop that should play: "menu", "game" or null
 let playing = null; // { name, source, gain }
 
+/** The bytes of a sound. The build inlines sounds as data: URLs, which pages with a strict content policy may not fetch. */
+async function load(url) {
+    if (!url.startsWith("data:")) return (await fetch(url)).arrayBuffer();
+    const text = atob(url.slice(url.indexOf(",") + 1));
+    const bytes = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+    return bytes.buffer;
+}
+
 async function decode(name, url) {
-    const bytes = await (await fetch(url)).arrayBuffer();
+    const bytes = await load(url);
     const buffer = await ac.decodeAudioData(bytes);
     buffers.set(name, buffer);
     return buffer;
