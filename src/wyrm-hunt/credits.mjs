@@ -17,6 +17,7 @@ export const LICENSES = {
     "CC0-1.0": { name: "CC0 1.0", url: "https://creativecommons.org/publicdomain/zero/1.0/", attribution: false },
     "CC-BY-3.0": { name: "CC BY 3.0", url: "https://creativecommons.org/licenses/by/3.0/", attribution: true },
     "CC-BY-4.0": { name: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/", attribution: true },
+    MIT: { name: "MIT", url: "https://opensource.org/license/mit", attribution: true },
 };
 
 /**
@@ -25,8 +26,9 @@ export const LICENSES = {
  * `use` says what the asset is in the game, `changes` what we changed (CC BY asks for it).
  * `authors` instead of `author` maps the prefix of each file name ("lorc--drop.svg") to an
  * author, so the credit names only the authors whose files the widget uses.
+ * `licenseFile` is the licence text to ship with the asset, for licences that ask for it (MIT).
  *
- * @type {Record<string, { use: string, title: string, author?: string, authors?: Record<string, string>, url: string, license: keyof typeof LICENSES, changes?: string, files: string[] }>}
+ * @type {Record<string, { use: string, title: string, author?: string, authors?: Record<string, string>, url: string, license: keyof typeof LICENSES, licenseFile?: string, changes?: string, files: string[] }>}
  */
 export const ASSETS = {
     dragon: {
@@ -46,6 +48,16 @@ export const ASSETS = {
         license: "CC-BY-3.0",
         changes: "recoloured",
         files: ["icons/*.svg"],
+    },
+    uixIcons: {
+        use: "Dragon move icon",
+        title: "UIX Icons",
+        author: "Rakib Shekh",
+        url: "https://github.com/mdrakibshekh/uix-icons",
+        license: "MIT",
+        licenseFile: "licenses/uix-icons.txt",
+        changes: "recoloured",
+        files: ["icons/uix/*.svg"],
     },
     adventurers: {
         use: "Dwarves",
