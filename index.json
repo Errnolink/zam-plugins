@@ -182,12 +182,12 @@
         {
             "id": "com.zam.triad-clash",
             "name": "Triad Clash",
-            "version": "1.5.4",
+            "version": "1.5.5",
             "description": "An elemental card duel for two players in the room: Fire beats Ice, Ice beats Water, Water beats Fire. Bank three to win, with an invite card you can post to the chat.",
             "author": "Zam",
             "path": "widgets/com.zam.triad-clash/widget.html",
-            "sha256": "f48f2e386f03174927ac5f7cd0fd4aba12ec79dae54383842cde2507474ad4c6",
-            "size": 300064,
+            "sha256": "6cc7266f84c0c039bb6a6f5a3184a5c653e9b3962a70873cafbdd90c853fbb51",
+            "size": 312907,
             "icon": {
                 "path": "widgets/com.zam.triad-clash/icon.png",
                 "sha256": "ec445258ad8f08c44b5bdde817ec7c6f69a8a2ad43390953873be952a205d620",
