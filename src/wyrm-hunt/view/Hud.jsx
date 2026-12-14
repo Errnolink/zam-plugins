@@ -13,7 +13,7 @@ import { isDone, seatOf } from "../ui/room.js";
 import { closeGame, curGame } from "../ui/screens.js";
 import { CAP_REDACT, me, view } from "../ui/state.js";
 import { PICKING, picks, turnState } from "../ui/turn.js";
-import { choosingArea, hintOf, incomingWounds, statusOf } from "./model.js";
+import { choosingArea, incomingWounds } from "./model.js";
 import { Icon, MusicToggle, Orb, SoundToggle, Token, Wax, torn } from "./parts.jsx";
 import { costHovered, toggleRules, watch } from "./store.js";
 
@@ -94,27 +94,6 @@ export function TopBar() {
                 </div>
             </div>
         </header>
-    );
-}
-
-/** What is happening and what to do: the status, and a hint under it. */
-export function Ribbon() {
-    const model = createMemo(
-        () => {
-            const g = game();
-            const [text, kind] = statusOf(g);
-            return { text, kind, hint: hintOf(g) };
-        },
-        undefined,
-        { equals: false },
-    );
-    return (
-        <div class="ribbon" aria-live="polite">
-            <div class={"status" + (model().kind ? " " + model().kind : "")}>{model().text}</div>
-            <Show when={model().hint}>
-                <div class="hint">{model().hint}</div>
-            </Show>
-        </div>
     );
 }
 

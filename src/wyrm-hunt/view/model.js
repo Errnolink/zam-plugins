@@ -6,7 +6,11 @@ import { resultText, seatOf } from "../ui/room.js";
 import { me } from "../ui/state.js";
 import { picks, targetsNow, turnState } from "../ui/turn.js";
 
-/** The status line: [text, kind], where kind is "mine" on the player's turn, else "". */
+/**
+ * The status line: [text, kind]. kind is "warn" when the player must answer something,
+ * "turn" for a plain "whose move" line (the turn chips and the turn band already say it),
+ * "mine" for the player's other turns, else "".
+ */
 export function statusOf(g) {
     const slot = seatOf(g, me);
     const st = g.state;
@@ -18,11 +22,24 @@ export function statusOf(g) {
     if (st.phase === "setup") return actor === slot ? ["Place your dwarves.", "mine"] : ["Waiting for the dwarves to take position.", ""];
     if (st.pending) return actor === slot ? ["Incoming attack!", "warn"] : ["Waiting for " + nameOf(g.players[actor]) + " to answer the attack.", ""];
     if (st.needDiscard) return actor === slot ? ["Your hand is over six: discard down to six.", "warn"] : [nameOf(g.players[actor]) + " is discarding.", ""];
-    if (actor === slot) return ["Your move.", "mine"];
-    return [nameOf(g.players[actor]) + " to move.", ""];
+    if (actor === slot) return ["Your move.", "turn"];
+    return [nameOf(g.players[actor]) + " to move.", "turn"];
 }
 
-/** One line under the status telling the player what they can do now. */
+/**
+ * The prompt above the player's buttons: an optional title for something that needs an
+ * answer (an attack, a hand over six), and one line on what to do now. A plain "whose move"
+ * status is left out.
+ */
+export function promptOf(g) {
+    const [status, kind] = statusOf(g);
+    const hint = hintOf(g);
+    const title = kind === "warn" ? status : "";
+    const text = hint || (kind === "turn" || kind === "warn" ? "" : status);
+    return { title, text };
+}
+
+/** One line telling the player what they can do now. */
 export function hintOf(g) {
     const st = g.state;
     const slot = seatOf(g, me);
@@ -36,7 +53,7 @@ export function hintOf(g) {
             return next === -1 ? "All placed. Confirm, or tap a dwarf to pick it up." : "Tap a glowing hex for the " + DWARVES[next].name + ".";
         }
         case "blocking":
-            return "Tap a hit to block it with a " + KIND_NAME[defenceKind(slot)] + ". Tap it again to confirm.";
+            return "Tap the attacks you want to block with a " + KIND_NAME[defenceKind(slot)] + ". Tap again to confirm.";
         case "discarding":
             return "Tap " + st.needDiscard + (st.needDiscard === 1 ? " card" : " cards") + " to throw away.";
         case "ready":

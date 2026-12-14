@@ -11,6 +11,7 @@ import { isDone, seatOf } from "../ui/room.js";
 import { curGame, refresh } from "../ui/screens.js";
 import { me } from "../ui/state.js";
 import { PICKING, picks, turnState } from "../ui/turn.js";
+import { promptOf } from "./model.js";
 import { Icon, Orb, Wax, torn } from "./parts.jsx";
 import { chosenSide, endFlash, ending, flashed, watch } from "./store.js";
 
@@ -60,6 +61,7 @@ export function Tray() {
     return (
         <div class="tray" classList={{ choosing: !!model().choosing, placing: model().state === "placing" }}>
             <Notice />
+            <Prompt />
             <Switch>
                 <Match when={model().state === "hands"}>
                     <div class="buttons">
@@ -155,6 +157,31 @@ function Notice() {
                     {warning.text}
                 </div>
             )}
+        </Show>
+    );
+}
+
+/** What to do now, just above the buttons: e.g. "Tap a glowing hex for the Archer." */
+function Prompt() {
+    const prompt = createMemo(
+        () => {
+            watch();
+            const g = curGame();
+            return g ? promptOf(g) : { title: "", text: "" };
+        },
+        undefined,
+        { equals: (a, b) => a.title === b.title && a.text === b.text },
+    );
+    return (
+        <Show when={prompt().title || prompt().text}>
+            <div class="prompt" aria-live="polite">
+                <Show when={prompt().title}>
+                    <div class="title">{prompt().title}</div>
+                </Show>
+                <Show when={prompt().text}>
+                    <div class="text">{prompt().text}</div>
+                </Show>
+            </div>
         </Show>
     );
 }

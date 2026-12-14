@@ -4,7 +4,7 @@ import { isDone, seatOf } from "../ui/room.js";
 import { curGame } from "../ui/screens.js";
 import { me, view } from "../ui/state.js";
 import { Deck, Hand, HandCount } from "./Hand.jsx";
-import { ActionOrbs, DragonLedger, DwarfLedger, FuryButton, HuntTimer, Log, Ribbon, TopBar } from "./Hud.jsx";
+import { ActionOrbs, DragonLedger, DwarfLedger, FuryButton, HuntTimer, Log, TopBar } from "./Hud.jsx";
 import { Lobby } from "./Lobby.jsx";
 import { Ending, Rules, TurnBand } from "./Overlays.jsx";
 import { Tray } from "./Tray.jsx";
@@ -46,7 +46,6 @@ function Game() {
     return (
         <section class="game" classList={{ ended: model().ended }}>
             <TopBar />
-            <Ribbon />
             <HuntTimer />
             <div class="ledgers">
                 <DragonLedger />
