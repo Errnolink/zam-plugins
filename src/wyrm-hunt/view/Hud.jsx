@@ -214,7 +214,7 @@ export function DragonLedger() {
                 <h3 class="ledger-title">Dragon</h3>
                 <span class="tally" title="Wounds left to slay the dragon">
                     <span class="num">{model().left}</span>
-                    <Icon name="drop" />
+                    <span class="slot wound" />
                 </span>
             </div>
             <div class="ruled" />
@@ -273,7 +273,7 @@ export function DwarfLedger() {
                 <h3 class="ledger-title">Dwarves</h3>
                 <span class="tally woad" title="Health left">
                     <span class="num">{model().health}</span>
-                    <Icon name="drop" />
+                    <span class="slot wound" />
                 </span>
             </div>
             <div class="ruled" />
