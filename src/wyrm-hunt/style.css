@@ -1561,7 +1561,7 @@ button.lrow.pick:hover {
     position: absolute;
     left: 50%;
     bottom: 14px;
-    width: min(calc(var(--cw) * 6.4), 70vw);
+    width: min(calc(var(--cw) * 7.2), 74vw);
     height: calc(var(--cw) * 1.4);
     translate: -50% 0;
     pointer-events: none;

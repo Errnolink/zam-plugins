@@ -556,7 +556,9 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         const fitWidth = portrait ? 7.4 : 8.6;
         const fitHeight = 7.8;
         const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-        const dist = Math.max(fitHeight / 2 / tan, fitWidth / 2 / (tan * aspect)) * 1.2;
+        // a wide screen keeps the status and timer above the board and the hand below it, so it stands farther back
+        const margin = portrait ? 1.2 : 1.34;
+        const dist = Math.max(fitHeight / 2 / tan, fitWidth / 2 / (tan * aspect)) * margin;
         this.controls.minDistance = dist * 0.4;
         this.controls.maxDistance = dist * 1.35;
         if (this.fitted) return;
