@@ -526,7 +526,8 @@
                     fillMostUrgent(p);
                 } else if (!ready) p.wasReady = false;
                 shipChain();
-                sendScore(true);
+                // this runs on every pointer move while painting, so let sendScore throttle it
+                sendScore();
             }
             function undoDrop() {
                 if (!canPlay()) return;
@@ -1578,12 +1579,24 @@
             function resize() {
                 const r = $("stage").getBoundingClientRect();
                 const dpr = window.devicePixelRatio || 1;
-                canvas.width = Math.max(1, Math.round(r.width * dpr));
-                canvas.height = Math.max(1, Math.round(r.height * dpr));
+                const cw = Math.max(1, Math.round(r.width * dpr));
+                const ch = Math.max(1, Math.round(r.height * dpr));
                 view.dpr = dpr;
                 view.scale = Math.min(r.width / W, r.height / H);
                 view.ox = (r.width - W * view.scale) / 2;
                 view.oy = (r.height - H * view.scale) / 2;
+                // setting the size wipes the canvas, and a ResizeObserver runs after this
+                // frame's draw, so repaint at once or the screen shows blank until the next one
+                if (canvas.width === cw && canvas.height === ch) return;
+                canvas.width = cw;
+                canvas.height = ch;
+                if (view.gid) {
+                    try {
+                        draw(0);
+                    } catch (e) {
+                        console.error(e);
+                    }
+                }
             }
             function themeColors() {
                 return document.documentElement.getAttribute("data-theme") === "dark"
@@ -2040,23 +2053,27 @@
                     ctx.stroke();
                 }
                 drawPizza(x + 26, y + 34, 16, rec.s, rec.cheese, neededCounts(rec), T, 100);
-                let cx = x + 48;
-                if (rec.cheese) {
-                    ctx.fillStyle = CHEESE_COLOR;
-                    rr(cx - 7, y + 12, 14, 11, 4);
-                    ctx.fill();
-                    cx += 18;
-                }
-                const chips = [];
-                if (rec.a >= 0) chips.push([rec.a, rec.an]);
-                if (rec.b >= 0) chips.push([rec.b, rec.bn]);
-                for (const [type, n] of chips) {
-                    drawTopping(cx, y + 18, type, 7);
+                // cheese and toppings on a two-by-two grid right of the pizza, each topping with
+                // its count beside it, so a count never runs into the next icon
+                const items = [];
+                if (rec.cheese) items.push([-1, 0]);
+                if (rec.a >= 0) items.push([rec.a, rec.an]);
+                if (rec.b >= 0) items.push([rec.b, rec.bn]);
+                ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
+                items.forEach(([type, n], i) => {
+                    const cx = x + 52 + (i % 2) * 30;
+                    const cy = y + 18 + Math.floor(i / 2) * 20;
+                    if (type < 0) {
+                        ctx.fillStyle = CHEESE_COLOR;
+                        rr(cx - 7, cy - 6, 14, 11, 4);
+                        ctx.fill();
+                        return;
+                    }
+                    drawTopping(cx, cy, type, 7);
                     ctx.fillStyle = T.paperInk;
                     ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
-                    ctx.fillText("x" + n, cx + 7, y + 22);
-                    cx += 22;
-                }
+                    ctx.fillText("x" + n, cx + 8, cy + 4);
+                });
                 ctx.fillStyle = T.paperMute;
                 ctx.font = "600 10px 'Segoe UI', system-ui, sans-serif";
                 ctx.fillText(SAUCES[rec.s].name + (rec.cheese ? ", cheese" : ""), x + 8, y + 58);
@@ -2985,7 +3002,8 @@
                 const canWatch = !!(net && !over && (net.mySlot === -1 || g.left.has(me) || (st && (st.out || st.ended))));
                 const now = Date.now();
                 const rows = g.players.map((u, s) => {
-                    const sc = net && net.scores.get(u);
+                    // our own live messages never come back to us, so read our row off the station
+                    const sc = u === me && st && net && net.mySlot !== -1 ? { made: st.made, misses: st.misses, out: st.out ? 1 : 0 } : net && net.scores.get(u);
                     const res = g.results.get(u);
                     let txt = "...";
                     if (over && res) txt = res.made + " made";
@@ -3111,6 +3129,8 @@
                 renderCard();
             }
             function frame() {
+                // schedule first: one bad frame must not stop the kitchen for good
+                requestAnimationFrame(frame);
                 if (view.gid) {
                     const now = performance.now();
                     const dt = Math.min(100, Math.max(0, now - (frame.last || now)));
@@ -3127,7 +3147,6 @@
                         if (view.cardOpen) renderCard();
                     }
                 }
-                requestAnimationFrame(frame);
             }
             requestAnimationFrame(frame);
 
