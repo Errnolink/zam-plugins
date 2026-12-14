@@ -47,12 +47,12 @@
         {
             "id": "com.zam.bumper-links",
             "name": "Bumper Links",
-            "version": "1.2.2",
+            "version": "1.2.6",
             "description": "Top-down mini golf for up to eight players at once: everyone putts the same hole live, and balls knock each other around.",
             "author": "Zam",
             "path": "widgets/com.zam.bumper-links/widget.html",
-            "sha256": "f04ef0a7aec7db66bd45a3f6f1a7db1ce6e08f0d41dddb9fd928f1c2da90eb01",
-            "size": 741703,
+            "sha256": "fe1314d53e7a897e514671f7c6b6d76ff2f3968e57573d9ae14d4800f5dcbaa7",
+            "size": 744491,
             "icon": {
                 "path": "widgets/com.zam.bumper-links/icon.png",
                 "sha256": "329fe138cc65f8e95801c7824943406251142843be989a237e12c7c52c60aead",
@@ -92,12 +92,12 @@
         {
             "id": "com.zam.eight-ball",
             "name": "8-Ball",
-            "version": "1.8.0",
+            "version": "1.8.2",
             "description": "Turn-based 8-ball pool for two players in the room, with an invite card you can post to the chat.",
             "author": "Zam",
             "path": "widgets/com.zam.eight-ball/widget.html",
-            "sha256": "77ad1a15712a87a3dea6bd9fdacf4be946a19f2ba7c3b288974392bfd964d174",
-            "size": 253761,
+            "sha256": "82f694c952ca2df64ddc1f8fa11b1560fd0c515df7c5e6a11f75af2bb1ec9cff",
+            "size": 255780,
             "icon": {
                 "path": "widgets/com.zam.eight-ball/icon.png",
                 "sha256": "e60fc9ee31df57a130de3283e121fc9539b377d89998df0b0ba13c24afc4916c",
@@ -107,12 +107,12 @@
         {
             "id": "com.zam.four-in-a-row",
             "name": "Four in a Row",
-            "version": "1.6.0",
+            "version": "1.6.2",
             "description": "Turn-based four in a row for two players in the room: drop discs, line up four, with an invite card you can post to the chat.",
             "author": "Zam",
             "path": "widgets/com.zam.four-in-a-row/widget.html",
-            "sha256": "3791c30ae2f2bfa24b42d4ce618297f03486e3324cde5bdeae37b623158ddec1",
-            "size": 195070,
+            "sha256": "d74a3a8faa886fda1a5df15f5eb6112c1cb612bb5212a7cf3359acd9cc0eaf4e",
+            "size": 197089,
             "icon": {
                 "path": "widgets/com.zam.four-in-a-row/icon.png",
                 "sha256": "74837e24e133111e3ec4189e0cf4019558a2e0e2e7b8b6ce6ff2ddc4aa4ca294",
@@ -122,12 +122,12 @@
         {
             "id": "com.zam.last-card",
             "name": "Last Card",
-            "version": "1.0.4",
+            "version": "1.1.3",
             "description": "A colour-matching shedding card game for 2 to 6 players in the room, with skips, reverses, draw cards and wilds. Shed your hand first, and call your last card before someone catches you.",
             "author": "Zam",
             "path": "widgets/com.zam.last-card/widget.html",
-            "sha256": "629e527033e9892c01f9d58a96d560d10773ce27c99f4a2ca731143bfd71533e",
-            "size": 159360,
+            "sha256": "7d7bfd26d85695016d55c8d5c63364a1e02bd47f8c058e48cbd7ce8c37ef81a2",
+            "size": 167876,
             "icon": {
                 "path": "widgets/com.zam.last-card/icon.png",
                 "sha256": "fbc73269aa89e20fda539c73815d42b4e52c1d3b6b01f5ebcbe9817123f16f02",
@@ -137,12 +137,12 @@
         {
             "id": "com.zam.mahjong",
             "name": "Mahjong",
-            "version": "1.1.2",
+            "version": "1.1.5",
             "description": "Four-player Hong Kong style Mahjong for one to four people in the room, with chow, pung and kong claims and fan scoring. Empty seats are taken by computer players.",
             "author": "Zam",
             "path": "widgets/com.zam.mahjong/widget.html",
-            "sha256": "32092fa64e23d970e06217a54f44c57debd4375845c01516bd9e798a56beb90e",
-            "size": 333234,
+            "sha256": "4187778a7334e8573703d82e8e11ca85ba5e62d835cad6007b0fc6822c947ad6",
+            "size": 338002,
             "icon": {
                 "path": "widgets/com.zam.mahjong/icon.png",
                 "sha256": "a17db1b74ac02d205288e5720eecfbcbb0e087db24e17d1adca7740c85d8ea0f",
@@ -152,12 +152,12 @@
         {
             "id": "com.zam.mancala",
             "name": "Mancala",
-            "version": "1.6.0",
+            "version": "1.6.2",
             "description": "Turn-based Mancala (Kalah rules) for two players in the room, with an invite card you can post to the chat.",
             "author": "Zam",
             "path": "widgets/com.zam.mancala/widget.html",
-            "sha256": "d3c7480a7b1d6443a016dedf2ea5c22a22e312cfd938146c111f26285dafd79b",
-            "size": 218937,
+            "sha256": "ce79ee737c1c41f29b325f9db0abb90a6fc9a18e5123b3703475c0e2f90ee5c0",
+            "size": 220956,
             "icon": {
                 "path": "widgets/com.zam.mancala/icon.png",
                 "sha256": "7588a248a27cc5820facf36fc0dbb22dc952d0996a442846fb9c908e8c88ec8e",
@@ -167,27 +167,27 @@
         {
             "id": "com.zam.pizza-panic",
             "name": "Pizza Panic",
-            "version": "1.0.1",
+            "version": "1.0.12",
             "description": "Multiplayer pizza counter for up to eight chefs: paint the sauce, drag the cheese and toppings onto the pizzas and ship them from the lead slot, with the Tarantella Napoletana looping in the background, in a timed round or a speeding-up survival shift.",
             "author": "Zam",
             "path": "widgets/com.zam.pizza-panic/widget.html",
-            "sha256": "0dc441ffa2d01bb2ea8273f9c337646a97f3950b048cd20dce0ba4ab3e92a93d",
-            "size": 790628,
+            "sha256": "cb935215f4f16fd2541e030bf618d52f33c05fb7aed496b0c06dd7e27e6733cd",
+            "size": 885784,
             "icon": {
                 "path": "widgets/com.zam.pizza-panic/icon.png",
-                "sha256": "f25deb0bde79fcd3af480c322e9a526c6f78e3c10537b0b1b880dd972141a87c",
-                "size": 2647
+                "sha256": "8dc305fa73a7ddf1b462062f96e2eedd843bd4ce10a3c513f78bd15596f50b08",
+                "size": 49086
             }
         },
         {
             "id": "com.zam.triad-clash",
             "name": "Triad Clash",
-            "version": "1.5.0",
+            "version": "1.5.5",
             "description": "An elemental card duel for two players in the room: Fire beats Ice, Ice beats Water, Water beats Fire. Bank three to win, with an invite card you can post to the chat.",
             "author": "Zam",
             "path": "widgets/com.zam.triad-clash/widget.html",
-            "sha256": "dd8efd09bc133088d5052ffe310ed80f91068bc0b4fc623aa5a65e5dbd247ec3",
-            "size": 293027,
+            "sha256": "6cc7266f84c0c039bb6a6f5a3184a5c653e9b3962a70873cafbdd90c853fbb51",
+            "size": 312907,
             "icon": {
                 "path": "widgets/com.zam.triad-clash/icon.png",
                 "sha256": "ec445258ad8f08c44b5bdde817ec7c6f69a8a2ad43390953873be952a205d620",
@@ -197,12 +197,12 @@
         {
             "id": "com.zam.wyrm-hunt",
             "name": "Wyrm Hunt",
-            "version": "1.13.3",
+            "version": "1.13.5",
             "description": "Asymmetric hex card game for two players in the room: one dragon against three dwarves on a 3D board, with practice games against the computer and an invite card you can post to the chat.",
             "author": "Zam",
             "path": "widgets/com.zam.wyrm-hunt/widget.html",
-            "sha256": "30367a769e8bc59ae63c6e9e3fcf425d1cb9ba6c7b48240c8d61ba0b20333d92",
-            "size": 2194354
+            "sha256": "72e627d0160075bd398ed4ed058f6a16588503f6ffa69200108465b14a86a766",
+            "size": 2194508
         }
     ]
 }

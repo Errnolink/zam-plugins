@@ -9,7 +9,7 @@
                 "format": 1,
                 "id": "com.zam.mahjong",
                 "name": "Mahjong",
-                "version": "1.1.2",
+                "version": "1.1.5",
                 "description": "Four-player Hong Kong style Mahjong for one to four people in the room, with chow, pung and kong claims and fan scoring. Empty seats are taken by computer players.",
                 "author": "Zam",
                 "capabilities": [
@@ -2231,6 +2231,38 @@
                 return true;
             }
 
+            // Both players can press Rematch before either sees the other's game. Every
+            // device folds the unfinished rematches of one game with the same people
+            // into one game, and every device picks the same one: a game someone has
+            // already started wins over a waiting one, and the smallest id breaks ties.
+            // The others are marked merged and hidden; their events still apply.
+            function rematchPeople(o) {
+                return [o.creator].concat(o.invited).sort().join(" ");
+            }
+            function mergeRematches(prevGid) {
+                const byId = (a, b) => (a.gid < b.gid ? -1 : a.gid > b.gid ? 1 : 0);
+                const groups = new Map();
+                for (const o of games.values()) {
+                    if (o.rematchOf !== prevGid) continue;
+                    o.merged = null;
+                    if (ended(o)) continue;
+                    const k = rematchPeople(o);
+                    if (!groups.has(k)) groups.set(k, []);
+                    groups.get(k).push(o);
+                }
+                for (const list of groups.values()) {
+                    const played = list.filter((o) => o.started).sort(byId);
+                    const waiting = list.filter((o) => !o.started).sort(byId);
+                    const keep = played[0] || waiting[0];
+                    for (const o of waiting) if (o !== keep) o.merged = keep.gid;
+                }
+            }
+            function resolveGame(gid) {
+                let g = games.get(gid);
+                for (let i = 0; g && g.merged && i < 4; i++) g = games.get(g.merged);
+                return g || null;
+            }
+
             /** Takes one room event into the games map. Returns the game it changed. */
             function ingest(ev) {
                 if (!ev || ev.type !== EVENT_TYPE) return null;
@@ -2258,6 +2290,7 @@
                     }
                     g.seq++;
                     games.set(c.game, g);
+                    if (g.rematchOf) mergeRematches(g.rematchOf);
                     return g;
                 }
                 if (!g) return null;
@@ -2304,6 +2337,7 @@
                 } else if (!applyMove(g, seat, c)) return null;
                 g.seq++;
                 g.ts = Math.max(g.ts, ts);
+                if (g.rematchOf) mergeRematches(g.rematchOf);
                 return g;
             }
 
@@ -2350,6 +2384,7 @@
                 const done = [];
                 const list = Array.from(games.values()).sort((a, b) => b.ts - a.ts);
                 for (const g of list) {
+                    if (g.merged) continue;
                     const st = gameStatus(g);
                     const inIt = people(g).indexOf(me) !== -1;
                     const invited = !g.started && g.invited.indexOf(me) !== -1;
@@ -2370,9 +2405,16 @@
                 if (all.indexOf(me) === -1) return others.join(", ");
                 return others.length ? "with " + others.join(", ") : "Just you so far";
             }
+            // Until the room's games have been read, an empty list says it is searching.
+            let lobbySearching = true;
+            function setEmpty(empty, items) {
+                if (empty.dataset.idle === undefined) empty.dataset.idle = empty.textContent.trim();
+                empty.textContent = items.length === 0 && lobbySearching ? "Looking for games..." : empty.dataset.idle;
+            }
             function fillList(ul, empty, items) {
                 ul.textContent = "";
                 empty.hidden = items.length > 0;
+                setEmpty(empty, items);
                 for (const g of items) {
                     const st = gameStatus(g);
                     const li = el("li");
@@ -2511,11 +2553,12 @@
                 lastGid: null,
             };
             function current() {
-                return view.gid ? games.get(view.gid) : null;
+                return view.gid ? resolveGame(view.gid) : null;
             }
             function openGame(gid) {
-                const g = games.get(gid);
+                const g = resolveGame(gid);
                 if (!g) return;
+                gid = g.gid;
                 view.gid = gid;
                 view.busy = false;
                 view.sel = -1;
@@ -2994,6 +3037,12 @@
 
             /** After a game changed: redraw. */
             function changed(g) {
+                // The game on screen was folded into the other player's rematch.
+                const shown = view.gid ? games.get(view.gid) : null;
+                if (shown && shown.merged && resolveGame(shown.gid)) {
+                    openGame(shown.gid);
+                    return;
+                }
                 if (view.gid === g.gid) renderGameUi();
                 else if (!view.gid) renderLobby();
             }
@@ -3097,17 +3146,18 @@
             async function rematch() {
                 const g = current();
                 if (!g) return;
+                const others = people(g).filter((u) => u !== me);
+                // The other player may have asked for this rematch already: join theirs.
+                mergeRematches(g.gid);
+                const key = rematchPeople({ creator: me, invited: others });
                 const twin = Array.from(games.values())
-                    .filter((o) => o.rematchOf === g.gid && !ended(o))
-                    .sort((a, b) => a.ts - b.ts)[0];
+                    .filter((o) => o.rematchOf === g.gid && !o.merged && !ended(o) && rematchPeople(o) === key)
+                    .sort((a, b) => Number(b.started) - Number(a.started) || (a.gid < b.gid ? -1 : a.gid > b.gid ? 1 : 0))[0];
                 if (twin) {
                     openGame(twin.gid);
                     return;
                 }
-                const gid = await newGame(
-                    g.gid,
-                    people(g).filter((u) => u !== me),
-                );
+                const gid = await newGame(g.gid, others);
                 if (gid && view.gid === g.gid) openGame(gid);
             }
 
@@ -3122,7 +3172,9 @@
             }
             function dropGame(gid) {
                 deleted.add(gid);
+                const g = games.get(gid);
                 games.delete(gid);
+                if (g && g.rematchOf) mergeRematches(g.rematchOf);
             }
             async function redactMine(gid, ensureOne) {
                 const ids = (gameEvents.get(gid) || []).filter((e) => e.sender === me).map((e) => e.id);
@@ -3471,7 +3523,7 @@
             ZamWidget.ready.then(async () => {
                 if (!ZamWidget.hasCapability(CAP_SEND)) showLobbyNote("Zam did not allow this widget to send moves, so you can only watch.", true);
                 if (ZamWidget.hasCapability(CAP_MEMBERS)) {
-                    const members = hostRequest("org.matrix.msc2876.read_events", { type: "m.room.member", state_key: true })
+                    hostRequest("org.matrix.msc2876.read_events", { type: "m.room.member", state_key: true })
                         .then((r) => {
                             if (!r || !Array.isArray(r.events)) return;
                             r.events.forEach(takeMember);
@@ -3479,24 +3531,51 @@
                             if (view.gid) renderGameUi();
                         })
                         .catch(() => {});
-                    await Promise.race([members, new Promise((ok) => setTimeout(ok, 2000))]);
                 }
-                try {
-                    const events = await ZamWidget.readEvents(EVENT_TYPE, 2000);
-                    events
-                        .slice()
-                        .sort((a, b) => (Number(a.origin_server_ts) || 0) - (Number(b.origin_server_ts) || 0))
-                        .forEach((ev) => ingest(ev));
-                } catch (e) {
-                    showLobbyNote("Could not load the games in this room.", true);
-                }
-                try {
-                    const reds = await ZamWidget.readEvents("m.room.redaction", 400);
-                    reds
-                        .slice()
-                        .sort((a, b) => (Number(a.origin_server_ts) || 0) - (Number(b.origin_server_ts) || 0))
-                        .forEach(ingestRedaction);
-                } catch (e) {}
+                // A quick read of the newest few events runs alongside the full read below and
+                // fills the lobby at once; the full read then adds the older games. From the quick
+                // read only games that start inside it are taken: an older game's later events
+                // alone would build it from the middle.
+                ZamWidget.readEvents(EVENT_TYPE, 300)
+                    .then((events) => {
+                        if (!lobbySearching) return;
+                        const whole = new Set();
+                        for (const ev of events) {
+                            const c = ev && ev.content;
+                            if (c && c.kind === "new" && typeof c.game === "string") whole.add(c.game);
+                        }
+                        if (whole.size === 0) return;
+                        events
+                            .filter((ev) => whole.has(ev.content && ev.content.game))
+                            .sort((a, b) => (Number(a.origin_server_ts) || 0) - (Number(b.origin_server_ts) || 0))
+                            .forEach((ev) => ingest(ev, false));
+                        renderLobby();
+                    })
+                    .catch(() => {
+                        /* the full read reports failures */
+                    });
+                // The games read is what the lobby waits for. The redactions are read at the same
+                // time and applied after the games, so a deleted game never stays listed.
+                const gamesRead = ZamWidget.readEvents(EVENT_TYPE, 2000)
+                    .then((events) => {
+                        events
+                            .slice()
+                            .sort((a, b) => (Number(a.origin_server_ts) || 0) - (Number(b.origin_server_ts) || 0))
+                            .forEach((ev) => ingest(ev));
+                    })
+                    .catch(() => showLobbyNote("Could not load the games in this room.", true))
+                    .then(() => {
+                        // The host answers once its search of the room is over, so only now may an empty list say there are no games.
+                        lobbySearching = false;
+                        renderLobby();
+                    });
+                const redsRead = ZamWidget.readEvents("m.room.redaction", 400).catch(() => []);
+                await gamesRead;
+                const reds = await redsRead;
+                reds
+                    .slice()
+                    .sort((a, b) => (Number(a.origin_server_ts) || 0) - (Number(b.origin_server_ts) || 0))
+                    .forEach(ingestRedaction);
                 renderLobby();
                 if (startLaunch) launch(startLaunch);
                 else if (view.gid) renderGameUi();

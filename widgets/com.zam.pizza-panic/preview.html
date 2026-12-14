@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Pizza Panic - local preview</title>
+        <style>
+            :root {
+                --bg: #1c2230;
+                --ink: #e8e4da;
+                --muted: #9aa392;
+                --line: #333d4d;
+            }
+            * {
+                box-sizing: border-box;
+            }
+            body {
+                margin: 0;
+                font-family: "Segoe UI", system-ui, sans-serif;
+                background: var(--bg);
+                color: var(--ink);
+                display: flex;
+                flex-direction: column;
+                height: 100vh;
+            }
+            header {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                padding: 8px 12px;
+                flex-wrap: wrap;
+                border-bottom: 1px solid var(--line);
+            }
+            header h1 {
+                font-size: 15px;
+                margin: 0 8px 0 0;
+            }
+            header label {
+                font-size: 12px;
+                color: var(--muted);
+                display: flex;
+                align-items: center;
+                gap: 5px;
+            }
+            header input,
+            header select {
+                font: inherit;
+                font-size: 12px;
+                color: var(--ink);
+                background: #141a26;
+                border: 1px solid var(--line);
+                border-radius: 6px;
+                padding: 4px 6px;
+            }
+            header button {
+                font: inherit;
+                font-size: 12px;
+                padding: 5px 10px;
+                border-radius: 6px;
+                border: 1px solid var(--line);
+                background: #232c3c;
+                color: var(--ink);
+                cursor: pointer;
+            }
+            .panes {
+                flex: 1;
+                min-height: 0;
+                display: flex;
+                gap: 8px;
+                padding: 8px;
+            }
+            .panes iframe {
+                flex: 1;
+                min-width: 0;
+                border: 1px solid var(--line);
+                border-radius: 10px;
+                background: #fff;
+            }
+            #log {
+                margin: 0;
+                height: 120px;
+                overflow: auto;
+                border-top: 1px solid var(--line);
+                padding: 6px 12px;
+                font-size: 11px;
+                color: var(--muted);
+                background: #141a26;
+                white-space: pre-wrap;
+            }
+            #log[hidden] {
+                display: none;
+            }
+        </style>
+    </head>
+    <body>
+        <header>
+            <h1>Pizza Panic preview</h1>
+            <label
+                >Chef 1
+                <input id="u1" value="@chef1:localhost" size="18" />
+            </label>
+            <label
+                >Chef 2
+                <input id="u2" value="@chef2:localhost" size="18" />
+            </label>
+            <label
+                >Theme
+                <select id="theme">
+                    <option value="light">light</option>
+                    <option value="dark">dark</option>
+                </select>
+            </label>
+            <button id="reload" type="button">Restart both chefs</button>
+            <button id="logbtn" type="button">Room log</button>
+            <label><input type="checkbox" id="dbg" /> Debug</label>
+            <span style="font-size: 11px; color: var(--muted)"
+                >Fake Zam host: room events and to-device messages stay in this page. No LiveKit SFU, so live
+                messages fall back to to-device, then room events.</span
+            >
+        </header>
+        <div class="panes">
+            <iframe id="w1" title="Chef 1"></iframe>
+            <iframe id="w2" title="Chef 2"></iframe>
+        </div>
+        <pre id="log" hidden></pre>
+        <script>
+            const WID = "com.zam.pizza-panic";
+            // The same capability list the widget manifest asks for; the preview approves all of it.
+            const CAPS = [
+                "org.matrix.msc2762.send.event:moe.crafty.pizzapanic",
+                "org.matrix.msc2762.receive.event:moe.crafty.pizzapanic",
+                "org.matrix.msc2762.send.event:moe.crafty.pizzapanic.live",
+                "org.matrix.msc2762.receive.event:moe.crafty.pizzapanic.live",
+                "org.matrix.msc3819.send.to_device:moe.crafty.pizzapanic.live",
+                "org.matrix.msc3819.receive.to_device:moe.crafty.pizzapanic.live",
+                "org.matrix.msc4515.rtc_transports",
+                "org.matrix.msc4533.rtc_livekit_get_token",
+                "org.matrix.msc2762.send.event:m.room.message#m.image",
+                "org.matrix.msc2762.receive.event:m.room.message#m.image",
+                "org.matrix.msc2762.receive.state_event:m.room.create",
+                "org.matrix.msc2762.send.event:moe.crafty.invite_card",
+                "org.matrix.msc2762.receive.event:moe.crafty.invite_card",
+                "org.matrix.msc2762.send.event:m.room.message#m.text",
+                "org.matrix.msc4039.upload_file",
+                "org.matrix.msc2762.send.event:m.room.redaction",
+                "org.matrix.msc2762.receive.event:m.room.redaction",
+                "org.matrix.msc2762.receive.state_event:m.room.member",
+                "org.matrix.msc4039.download_file",
+            ];
+            const VERSIONS = ["0.0.1", "0.0.2", "org.matrix.msc2762", "org.matrix.msc2871", "org.matrix.msc2873", "org.matrix.msc2876"];
+            const frames = [$("w1"), $("w2")];
+            let seq = 0;
+            const roomLog = [];
+            const uploads = new Map();
+            const NAMES = { 0: "Chef One", 1: "Chef Two" };
+
+            function $(id) {
+                return document.getElementById(id);
+            }
+            function users() {
+                return [$("u1").value.trim() || "@chef1:localhost", $("u2").value.trim() || "@chef2:localhost"];
+            }
+            function localpart(u) {
+                return String(u).replace(/^@/, "").split(":")[0];
+            }
+            function widgetSrc(uid) {
+                return (
+                    "widget.html?widgetId=" +
+                    WID +
+                    "&userId=" +
+                    encodeURIComponent(uid) +
+                    "&roomId=!preview:localhost&parentUrl=" +
+                    encodeURIComponent(location.href) +
+                    "&theme=" +
+                    $("theme").value +
+                    "&lang=en" +
+                    ($("dbg").checked ? "&debug=1" : "")
+                );
+            }
+            $("dbg").addEventListener("change", load);
+            function notifyFrame(f) {
+                if (!f.contentWindow) return;
+                f.contentWindow.postMessage({ api: "toWidget", widgetId: f.dataset.wid, action: "notify_capabilities", data: { approved: CAPS } }, location.origin);
+            }
+            function load() {
+                const u = users();
+                frames.forEach((f, i) => {
+                    f.dataset.uid = u[i];
+                    f.dataset.wid = WID;
+                    f.addEventListener("load", () => setTimeout(() => notifyFrame(f), 250));
+                    f.src = widgetSrc(u[i]);
+                });
+                // The widget never asks for capabilities: the host pushes the approval.
+                setTimeout(() => frames.forEach(notifyFrame), 400);
+                setTimeout(() => frames.forEach(notifyFrame), 1200);
+            }
+            $("reload").addEventListener("click", load);
+            $("theme").addEventListener("change", load);
+            $("logbtn").addEventListener("click", () => {
+                const l = $("log");
+                l.hidden = !l.hidden;
+            });
+            function frameFor(uid) {
+                return frames.find((f) => f.dataset.uid === uid);
+            }
+            function paintLog() {
+                $("log").textContent = roomLog
+                    .slice(-40)
+                    .map((e) => {
+                        const c = e.content || {};
+                        return String(e.origin_server_ts).slice(-6) + "  " + localpart(e.sender) + "  " + e.type + (c.kind ? " (" + c.kind + ")" : "") + (c.msgtype ? " (" + c.msgtype + ")" : "");
+                    })
+                    .join("\n");
+                $("log").scrollTop = $("log").scrollHeight;
+            }
+            window.addEventListener("message", (ev) => {
+                const m = ev.data;
+                if (!m || m.api !== "fromWidget") return;
+                const f = frames.find((fr) => fr.contentWindow === ev.source);
+                if (!f) return;
+                const uid = f.dataset.uid;
+                const reply = (data) => ev.source.postMessage({ api: "fromWidget", widgetId: f.dataset.wid, requestId: m.requestId, response: data }, location.origin);
+                switch (m.action) {
+                    case "content_loaded":
+                        reply({});
+                        break;
+                    case "capabilities":
+                        reply({ capabilities: CAPS });
+                        setTimeout(() => notifyFrame(f), 60);
+                        break;
+                    case "supported_api_versions":
+                        reply({ supported_versions: VERSIONS });
+                        break;
+                    case "send_event": {
+                        const e = {
+                            event_id: "$" + ++seq + ":preview",
+                            type: m.data.type,
+                            sender: uid,
+                            content: m.data.content || {},
+                            origin_server_ts: Date.now(),
+                        };
+                        if (e.type === "m.room.redaction") e.redacts = e.content.redacts;
+                        roomLog.push(e);
+                        paintLog();
+                        for (const fr of frames)
+                            fr.contentWindow.postMessage({ api: "toWidget", widgetId: fr.dataset.wid, action: "send_event", data: e }, location.origin);
+                        reply({ room_id: "!preview:localhost", event_id: e.event_id });
+                        break;
+                    }
+                    case "send_to_device": {
+                        const msgs = (m.data && m.data.messages) || {};
+                        for (const to of Object.keys(msgs)) {
+                            const fr = frameFor(to);
+                            if (fr)
+                                fr.contentWindow.postMessage(
+                                    { api: "toWidget", widgetId: fr.dataset.wid, action: "send_to_device", data: { type: m.data.type, sender: uid, content: msgs[to]["*"] } },
+                                    location.origin,
+                                );
+                        }
+                        reply({});
+                        break;
+                    }
+                    case "org.matrix.msc2876.read_events": {
+                        const q = m.data || {};
+                        let events = [];
+                        if (q.type === "m.room.create")
+                            events = [{ event_id: "$create", type: "m.room.create", state_key: "", sender: users()[0], content: { creator: users()[0] }, origin_server_ts: Date.now() }];
+                        else if (q.type === "m.room.member")
+                            events = users().map((u, i) => ({
+                                event_id: "$mem" + i,
+                                type: "m.room.member",
+                                state_key: u,
+                                sender: u,
+                                content: { membership: "join", displayname: NAMES[i] },
+                                origin_server_ts: Date.now(),
+                            }));
+                        else events = roomLog.filter((e) => e.type === q.type && (!q.msgtype || e.content.msgtype === q.msgtype));
+                        reply({ events: events.slice(-(q.limit || 50)) });
+                        break;
+                    }
+                    case "org.matrix.msc3869.read_relations":
+                        reply({ chunk: [], next_batch: "" });
+                        break;
+                    case "org.matrix.msc4515.get_rtc_transports":
+                        reply({ rtc_transports: [] });
+                        break;
+                    case "org.matrix.msc4039.upload_file": {
+                        const uri = "mxc://preview/" + ++seq;
+                        uploads.set(uri, m.data.file);
+                        reply({ content_uri: uri });
+                        break;
+                    }
+                    case "org.matrix.msc4039.download_file": {
+                        const file = uploads.get(m.data.content_uri);
+                        reply(file ? { file } : { error: { message: "no such upload" } });
+                        break;
+                    }
+                    default:
+                        reply({});
+                }
+            });
+            load();
+        </script>
+    </body>
+</html>

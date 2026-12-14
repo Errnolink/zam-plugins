@@ -24,9 +24,23 @@ export function renderLobby() {
     fillList($("open-games"), $("open-empty"), open);
     fillList($("done-games"), $("done-empty"), done.slice(0, 10));
 }
+// Until the room's games have been read, an empty list says it is searching.
+let gamesLoaded = false;
+export function markGamesRead() {
+    gamesLoaded = true;
+}
+function setEmpty(empty, items) {
+    if (empty.dataset.idle === undefined)
+        empty.dataset.idle = empty.textContent.trim();
+    empty.textContent =
+        items.length === 0 && !gamesLoaded
+            ? "Looking for games..."
+            : empty.dataset.idle;
+}
 function fillList(ul, empty, items) {
     ul.textContent = "";
     empty.hidden = items.length > 0;
+    setEmpty(empty, items);
     for (const g of items) {
         const st = gameStatus(g);
         const slot = seatOf(g, me);

@@ -1,7 +1,7 @@
 # Zam plugins
 
-Zam's official plugin repo. Zam reads it straight from GitHub at a pinned
-commit, so what's published here is what users run.
+Zam's official plugin repo. Zam reads it straight from GitHub at the latest
+commit on `main`, so whatever is pushed to `main` is what users run.
 
 New to writing plugins? [GUIDE.md](GUIDE.md) shows which part of the API
 to use for what (settings tabs, member list, custom events, overlays, DOM).
