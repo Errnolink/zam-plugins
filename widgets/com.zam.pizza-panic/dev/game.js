@@ -364,8 +364,43 @@
             /** Rounds: the lead pizza ships once it is right, chaining through ready ones.
              *  Survival: the belt moves freely, so every finished pizza speeds off, wherever
              *  it rides - the oldest pizza is the rightmost, not the last index. */
+            /** Orders are a minimum, so a loaded pizza can take a plain order that a plain
+             *  pizza needed, leaving the plain one matching nothing open. Reassign with
+             *  augmenting paths (front pizza first) so every pizza that can serve an order
+             *  gets one: the loaded pizza moves to the order only it can fill. */
+            function rebalanceServes() {
+                if (!st) return;
+                const survival = !!(net && net.g && net.g.mode === "survival");
+                const order = st.pizzas.slice().sort((a, b) => (survival ? b.x - a.x : st.pizzas.indexOf(b) - st.pizzas.indexOf(a)));
+                const holder = new Map();
+                for (const p of st.pizzas) if (p.serves) holder.set(p.serves, p);
+                function augment(p, seen) {
+                    for (const t of st.tickets) {
+                        if (seen.has(t) || !matchesOrder(t.rec, p)) continue;
+                        seen.add(t);
+                        const q = holder.get(t);
+                        if (t.filled && !q) continue; // taken, with no pizza here to move
+                        if (!q || augment(q, seen)) {
+                            p.serves = t;
+                            t.filled = 1;
+                            holder.set(t, p);
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                for (const p of order) {
+                    if (p.serves) continue;
+                    if (!st.tickets.some((t) => matchesOrder(t.rec, p))) continue;
+                    if (augment(p, new Set())) {
+                        p.wasReady = true;
+                        Sfx.play("notify", { v: 0.6 });
+                    }
+                }
+            }
             function shipChain() {
                 if (!st) return;
+                rebalanceServes();
                 if (net && net.g && net.g.mode === "survival") {
                     for (let i = st.pizzas.length - 1; i >= 0; i--) {
                         const p = st.pizzas[i];

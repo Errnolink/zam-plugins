@@ -274,6 +274,25 @@ buildTo(1, T.st.tickets[1].rec);
 buildTo(2, rx);
 ok(T.st.made === 2, 'the two finished pizzas ship');
 ok(T.st.tickets.length === 1 && T.st.tickets[0].filled === 0, 'the untouched identical order stays open');
+// a loaded pizza takes a plain order the plain lead needed: tickets are reassigned
+const hr = T.ingest({ type: T.EVENT_TYPE, sender: '@a:x', event_id: '$90', origin_server_ts: now, content: { v: 1, kind: 'new', game: 'feed0000feed0000', lt: 3, mode: 'round', secs: 180 } });
+T.ingest({ type: T.EVENT_TYPE, sender: '@a:x', event_id: '$91', origin_server_ts: now, content: { v: 1, kind: 'start', game: 'feed0000feed0000', players: ['@a:x'], lt: [3], mode: 'round', secs: 180, seed: 41 } });
+T.openNet(hr);
+T.net.t0 -= 4000;
+T.stationStep(4000);
+T.st.nextSpawn = 0;
+T.stationStep(T.st.lastEl + 10);
+T.st.nextSpawn = 0;
+T.stationStep(T.st.lastEl + 10);
+const olive = { s: 0, cheese: 1, a: 3, an: 1, b: -1, bn: 0 };
+const plain = { s: 0, cheese: 1, a: -1, an: 0, b: -1, bn: 0 };
+T.st.tickets[0].rec = olive;
+T.st.tickets[1].rec = plain;
+T.st.tickets[2].rec = { s: 0, cheese: 1, a: 1, an: 1, b: -1, bn: 0 };
+buildTo(1, olive); // the olive pizza grabs the plain order first (its own slot)
+buildTo(2, plain); // the plain lead matches nothing open until the olive one moves over
+ok(T.st.made === 2, 'the plain lead and the olive pizza both ship');
+ok(T.st.tickets.length === 1 && T.st.tickets[0].rec.a === 1, 'only the mushroom order is left');
 // survival: the belt carries pizzas to the box
 const sg1 = T.ingest({ type: T.EVENT_TYPE, sender: "@a:x", event_id: "$20", origin_server_ts: now, content: { v: 1, kind: "new", game: "4444555566667777", lt: 3, mode: "survival", secs: 0 } });
 T.ingest({ type: T.EVENT_TYPE, sender: "@a:x", event_id: "$21", origin_server_ts: now, content: { v: 1, kind: "start", game: "4444555566667777", players: ["@a:x"], lt: [3], mode: "survival", secs: 0, seed: 3 } });
