@@ -118,3 +118,12 @@ export function showEnding(result) {
 export function hideEnding() {
     setEnding(null);
 }
+
+/* ---- the card a long press opened in full ------------------------------------------------- */
+
+const [detailCard, setDetailCard] = createSignal(-1);
+export { detailCard };
+/** Opens a card's details over the screen; -1 closes them. */
+export function showCardDetail(id) {
+    setDetailCard(id);
+}

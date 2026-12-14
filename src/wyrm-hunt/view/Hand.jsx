@@ -13,7 +13,7 @@ import { me, ui } from "../ui/state.js";
 import { PICKING, picks, turnState } from "../ui/turn.js";
 import { handMeasured, layoutHand, measureHand, setupWheelSwipe } from "./handLayout.js";
 import { Icon, Orb, Wax, cardEdge } from "./parts.jsx";
-import { showCost, watch } from "./store.js";
+import { showCardDetail, showCost, watch } from "./store.js";
 
 /** Guard and Shield cards answer attacks for free; every other card costs one action. */
 const isReaction = (id) => CARDS[id].opts.every((o) => o.k === "guard" || o.k === "shield");
@@ -112,6 +112,7 @@ export function Card(props) {
         return ui.board3d && ui.board3d.cardArt ? ui.board3d.cardArt(card.opts[0].k) : null;
     };
     const look = () => props.look || {};
+    const hold = holdToShow(props.id);
     return (
         // a div, so the option buttons can sit inside it
         <div
@@ -125,7 +126,12 @@ export function Card(props) {
             title={look().title}
             onPointerEnter={props.onHover}
             onPointerLeave={props.onLeave}
-            onClick={() => cardClick(props.id)}
+            onPointerDown={hold.down}
+            onContextMenu={hold.contextMenu}
+            onClick={(e) => {
+                if (hold.swallowClick(e)) return;
+                cardClick(props.id);
+            }}
             onKeyDown={(e) => {
                 if (e.key !== "Enter" && e.key !== " ") return;
                 e.preventDefault();
@@ -166,6 +172,55 @@ export function Card(props) {
             </Show>
         </div>
     );
+}
+
+const HOLD_MS = 450;
+const HOLD_SLOP = 10; // px a finger may drift before the hold counts as a swipe
+
+/**
+ * A finger held still on a card opens its details. Touch only: a mouse has hover and the
+ * rules page. The tap that ends a hold does not also pick the card.
+ */
+function holdToShow(id) {
+    let timer = 0;
+    let start = null;
+    let held = false;
+    // the wheel may capture the pointer while it turns, so the drift is watched on the window
+    const move = (e) => {
+        if (Math.hypot(e.clientX - start[0], e.clientY - start[1]) > HOLD_SLOP) cancel();
+    };
+    const cancel = () => {
+        clearTimeout(timer);
+        start = null;
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", cancel);
+        window.removeEventListener("pointercancel", cancel);
+    };
+    return {
+        down(e) {
+            held = false;
+            if (e.pointerType !== "touch") return;
+            cancel();
+            start = [e.clientX, e.clientY];
+            window.addEventListener("pointermove", move);
+            window.addEventListener("pointerup", cancel);
+            window.addEventListener("pointercancel", cancel);
+            timer = setTimeout(() => {
+                cancel();
+                held = true;
+                showCardDetail(id);
+            }, HOLD_MS);
+        },
+        contextMenu(e) {
+            if (start || held) e.preventDefault();
+        },
+        swallowClick(e) {
+            if (!held) return false;
+            held = false;
+            e.stopPropagation();
+            return true;
+        },
+    };
 }
 
 /** One option of a picked card with two, as a glowing square above the card; a tap chooses it. */

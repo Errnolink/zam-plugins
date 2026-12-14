@@ -4,9 +4,12 @@ import { createEffect, For, Show } from "solid-js";
 import { Sfx } from "../sfx.js";
 import { viewBoard } from "../ui/actions.js";
 import { closeGame } from "../ui/screens.js";
-import { Icon, Token, torn } from "./parts.jsx";
+import { CARDS, KIND_NAME } from "../rules.js";
+import { ui } from "../ui/state.js";
+import { optionText } from "./cardText.js";
+import { Icon, Orb, Token, Wax, torn } from "./parts.jsx";
 import { PlayAgain } from "./Tray.jsx";
-import { ending, rulesOpen, toggleRules, turnBand } from "./store.js";
+import { detailCard, ending, rulesOpen, showCardDetail, toggleRules, turnBand } from "./store.js";
 
 /** Whose turn it now is: a dark band across the board that opens, holds and fades. */
 export function TurnBand() {
@@ -166,6 +169,64 @@ export function Rules() {
                     </article>
                 </div>
             </section>
+        </Show>
+    );
+}
+
+/**
+ * A card in full, opened by holding it on a touch screen: its picture, and what each option
+ * does. A tap anywhere closes it.
+ */
+export function CardDetail() {
+    return (
+        <Show when={detailCard() !== -1 && CARDS[detailCard()]}>
+            {(card) => {
+                const art = ui.board3d && ui.board3d.cardArt ? ui.board3d.cardArt(card().opts[0].k) : null;
+                let pressed = false;
+                const blocks = card().opts.map((o) => o.k === "guard" || o.k === "shield");
+                const free = blocks.every(Boolean);
+                const cost = free ? "Free: blocking costs no action." : blocks.some(Boolean) ? "Playing it costs one action; blocking with it is free." : "Playing it costs one action.";
+                return (
+                    // closes on a tap that starts on it: the click from lifting the finger that opened it is ignored
+                    <section
+                        class="card-detail"
+                        aria-label="Card details"
+                        onPointerDown={() => (pressed = true)}
+                        onClick={() => pressed && showCardDetail(-1)}
+                    >
+                        <div class={"sheet " + (card().side ? "dwarves" : "dragon")}>
+                            <Show when={art}>
+                                <img class="art" src={art} alt="" />
+                            </Show>
+                            <For each={card().opts}>
+                                {(o, i) => (
+                                    <>
+                                        <Show when={i() > 0}>
+                                            <div class="or">or</div>
+                                        </Show>
+                                        <div class="opt">
+                                            <Wax kind={card().side ? "woad" : ""} icon={o.k} />
+                                            <div>
+                                                <h3>
+                                                    {KIND_NAME[o.k]}
+                                                    <Show when={o.n}>
+                                                        <span class="num"> {o.n}</span>
+                                                    </Show>
+                                                </h3>
+                                                <p>{optionText(o)}</p>
+                                            </div>
+                                        </div>
+                                    </>
+                                )}
+                            </For>
+                            <div class="cost">
+                                <Orb state={free ? "free" : ""} />
+                                {cost}
+                            </div>
+                        </div>
+                    </section>
+                );
+            }}
         </Show>
     );
 }

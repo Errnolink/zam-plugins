@@ -18,7 +18,7 @@ const out = join(root, "_artifacts", "shots");
  * "hand" (the cards), "card" (the picked card and its options), "page" (the whole screen)
  * or "art" (every baked card picture). `pick` picks that card; `hover` hovers its first option;
  * `pending` is an attack waiting for the player's answer, and `tapHit` blocks its first hit;
- * `menu` opens the phone's three-dot menu; `rules` opens the rules; `tapCard` taps that card last, e.g. to show why it
+ * `hold` holds a finger on that card; `menu` opens the phone's three-dot menu; `rules` opens the rules; `tapCard` taps that card last, e.g. to show why it
  * cannot be played.
  */
 const SCENES = {
@@ -41,6 +41,9 @@ const SCENES = {
     "phone-rules": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, rules: true, show: "page" },
     lobby: { device: DESKTOP, lobby: true, show: "page" },
     "phone-lobby": { device: PHONE, lobby: true, show: "page" },
+    // a finger held on a card opens its details
+    "phone-hold": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, hold: "bite 2/move 2", show: "page" },
+    "phone-hold-dwarf": { device: PHONE, side: DWARVES, hand: DWARF_HAND, hold: "net/step 1", show: "page" },
     art: { device: DESKTOP, side: DRAGON, hand: DRAGON_HAND, show: "art" },
 };
 
@@ -72,6 +75,19 @@ async function shoot(browser, name, scene) {
         // the notice fades after two seconds, sooner than a slow software render can capture it;
         // it is shown at rest
         await page.evaluate(() => document.querySelectorAll(".notice").forEach((el) => el.getAnimations().forEach((a) => a.cancel())));
+    }
+    if (scene.hold) {
+        const spec = cardIds(scene.hand)[scene.hand.indexOf(scene.hold)];
+        // a touch held still past the hold time, then lifted: the lift's click must not pick the card
+        await page.$eval(`.hand .card[data-id="${spec}"]`, async (el) => {
+            const r = el.getBoundingClientRect();
+            const at = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerType: "touch", bubbles: true, isPrimary: true };
+            el.dispatchEvent(new PointerEvent("pointerdown", at));
+            await new Promise((done) => setTimeout(done, 600));
+            el.dispatchEvent(new PointerEvent("pointerup", at));
+            el.click();
+        });
+        await page.waitForTimeout(400);
     }
     if (scene.hover) {
         await page.hover(".card .choice");
