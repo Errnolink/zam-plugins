@@ -1327,7 +1327,8 @@ button.lrow.pick:hover {
 .game .log {
     position: absolute;
     left: 14px;
-    bottom: calc(var(--cw) * 0.62 + 96px);
+    /* above the hand, which reaches this far left when it holds seven or eight cards */
+    bottom: calc(var(--cw) * 1.4 + 30px);
     width: 250px;
     margin: 0;
     padding: 8px 12px 9px 28px;
