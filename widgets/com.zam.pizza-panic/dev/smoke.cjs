@@ -136,74 +136,56 @@ T.ingest({ type: T.EVENT_TYPE, sender: "@b:x", event_id: "$4", origin_server_ts:
 ok(g.players.length === 2, "a second start from a non-creator is ignored");
 
 // ---- The station ----
+function buildTo(slot, rec) {
+    T.paintSauce(slot, rec.s, 900);
+    if (rec.cheese) T.applyIngredient("cheese", 0, slot);
+    if (rec.a >= 0) for (let i = 0; i < rec.an; i++) T.applyIngredient("tray", rec.a, slot);
+    if (rec.b >= 0) for (let i = 0; i < rec.bn; i++) T.applyIngredient("tray", rec.b, slot);
+}
+const openRecs = () => T.st.tickets.filter((t) => !t.filled).map((t) => t.rec);
 T.openNet(g);
 ok(T.net && T.net.mySlot === 0, "the creator's device opens the net as player 0");
 T.net.t0 -= 4000; // skip the countdown
 T.stationStep(4000);
-ok(T.st.tickets.length === 1 && T.st.pizzas.length === 1, "an order and a pizza arrive");
+ok(T.st.tickets.length === 3 && T.st.pizzas.length === 3, "a round fills the belt with three orders and three pizzas");
+ok(T.st.pizzas.map((p) => p.slot).join(",") === "0,1,2", "the pizzas sit in the three slots");
 const rec = T.st.tickets[0].rec;
 ok(rec.s >= 0 && (rec.cheese === 0 || rec.cheese === 1) && (rec.a === -1 || rec.a >= 0), "the recipe is well formed: " + JSON.stringify(rec));
-T.paintSauce(0, rec.s, 300);
-ok(!T.matchesOrder(rec, T.st.pizzas[0]), "sauce under the mark does not count");
-T.paintSauce(0, rec.s, 600);
-if (rec.cheese) T.applyIngredient("cheese", 0, 0);
-if (rec.a >= 0) for (let i = 0; i < rec.an; i++) T.applyIngredient("tray", rec.a, 0);
-if (rec.b >= 0) for (let i = 0; i < rec.bn; i++) T.applyIngredient("tray", rec.b, 0);
-ok(T.st.made === 1 && T.st.streak === 1 && T.st.tickets.length === 0, "a correct pizza ships itself");
+T.paintSauce(2, rec.s, 300);
+ok(!T.matchesOrder(rec, T.st.pizzas[2]), "sauce under the mark does not count");
+buildTo(2, rec);
+ok(T.st.made === 1 && T.st.streak === 1 && T.st.tickets.length === 2 && T.st.pizzas.length === 2, "a correct lead pizza ships itself");
 const need = [0, 0, 0, 0];
 if (rec.a >= 0) need[rec.a] = rec.an;
 if (rec.b >= 0) need[rec.b] = rec.bn;
 ok(T.matchesOrder(rec, { sauce: rec.s, cov: 100, cheese: rec.cheese, counts: need }), "matchesOrder accepts an exact build");
-// the round belt stays full, and only the lead pizza ships
-T.st.nextSpawn = 0;
+ok(T.matchesOrder(rec, { sauce: rec.s, cov: 100, cheese: 1, counts: need.map((n) => n + 1) }), "matchesOrder accepts extras: the order is a minimum");
 T.stationStep(T.st.lastEl + 10);
-T.st.nextSpawn = 0;
-T.stationStep(T.st.lastEl + 10);
-T.st.nextSpawn = 0;
-T.stationStep(T.st.lastEl + 10);
-ok(T.st.tickets.length === 3, "the round belt stays full");
-const r0 = T.st.tickets[0].rec;
-T.paintSauce(0, r0.s, 900);
-if (r0.cheese) T.applyIngredient("cheese", 0, 0);
-if (r0.a >= 0) for (let i = 0; i < r0.an; i++) T.applyIngredient("tray", r0.a, 0);
-if (r0.b >= 0) for (let i = 0; i < r0.bn; i++) T.applyIngredient("tray", r0.b, 0);
-ok(T.st.made === 1 && T.st.tickets.length === 3, "a ready pizza waits for the lead one");
-ok(T.st.tickets.length === T.st.pizzas.length, "tickets and pizzas stay parallel");
+ok(T.st.tickets.length === 3 && T.st.pizzas.length === 3, "the round belt refills");
+ok(T.st.pizzas.map((p) => p.slot).join(",") === "0,1,2", "resupply enters at the left slot and the belt stays ordered");
+buildTo(1, openRecs()[0]);
+ok(T.st.made === 1 && T.isDone(T.st.pizzas[1]) && T.st.pizzas.length === 3, "a ready pizza waits for the lead one");
 try {
     T.draw();
     ok(true, "draw runs over a round board");
 } catch (e) {
     ok(false, "draw runs over a round board (" + e.message + ")");
 }
-const r2 = T.st.tickets[2].rec;
-T.paintSauce(2, r2.s, 900);
-if (r2.cheese) T.applyIngredient("cheese", 0, 2);
-if (r2.a >= 0) for (let i = 0; i < r2.an; i++) T.applyIngredient("tray", r2.a, 2);
-if (r2.b >= 0) for (let i = 0; i < r2.bn; i++) T.applyIngredient("tray", r2.b, 2);
-ok(T.st.made === 2 && T.st.tickets.length === 2 && T.st.pizzas[0].slot === 1 && T.st.pizzas[1].slot === 2, "the lead ships and the line steps right");
-T.st.nextSpawn = 0;
-T.stationStep(T.st.lastEl + 10);
-ok(T.st.pizzas.map((p) => p.slot).join(",") === "0,1,2", "resupply enters at the left slot and the belt stays ordered");
-const r1 = T.st.tickets[2].rec;
-T.paintSauce(2, r1.s, 900);
-if (r1.cheese) T.applyIngredient("cheese", 0, 2);
-if (r1.a >= 0) for (let i = 0; i < r1.an; i++) T.applyIngredient("tray", r1.a, 2);
-if (r1.b >= 0) for (let i = 0; i < r1.bn; i++) T.applyIngredient("tray", r1.b, 2);
-ok(T.st.made === 4 && T.st.tickets.length === 1, "shipping chains through the ready pizzas behind it");
+buildTo(2, openRecs()[0]);
+ok(T.st.made === 3 && T.st.tickets.length === 1 && T.st.pizzas.length === 1, "shipping chains through the ready pizzas behind it");
 // an expired ticket is a mistake
-T.stationStep(T.st.nextSpawn + 1);
-const rec2 = T.st.tickets[0].rec;
-T.paintSauce(0, (rec2.s + 1) % 2, 900);
-T.st.tickets[0].pat = 5;
-T.stationStep(T.st.tickets[0].born + 20);
-ok(T.st.misses === 1 && T.st.streak === 0 && T.st.made === 4, "an expired ticket is a mistake");
+T.stationStep(T.st.lastEl + 10);
+const t0 = T.st.tickets.find((t) => !t.filled);
+t0.pat = 5;
+T.stationStep(t0.born + 20);
+ok(T.st.misses === 1 && T.st.streak === 0 && T.st.made === 3, "an expired ticket is a mistake");
 // undo takes the last ingredient back
-T.stationStep(T.st.nextSpawn + 1);
-const rec3 = T.st.tickets[0].rec;
-T.paintSauce(0, (rec3.s + 1) % 2, 900);
-T.applyIngredient("tray", rec3.a >= 0 ? rec3.a : 0, 0);
+T.stationStep(T.st.lastEl + 10);
+const p3 = T.st.pizzas.findIndex((p) => p.sauce === -1);
+T.applyIngredient("tray", 0, p3);
+ok(T.st.pizzas[p3].counts[0] === 1, "a topping lands on the pizza");
 T.undoDrop();
-ok(T.st.pizzas[0].drops.length === 0 && T.st.pizzas[0].counts.every((c) => c === 0), "undo removes the last drop");
+ok(T.st.pizzas[p3].drops.length === 0 && T.st.pizzas[p3].counts.every((c) => c === 0), "undo removes the last drop");
 // three mistakes fire the chef
 T.mistake();
 ok(!T.st.out && T.st.misses === 2, "the second mistake keeps the shift going");
@@ -269,12 +251,6 @@ const rx = { s: 0, cheese: 1, a: 0, an: 1, b: -1, bn: 0 };
 T.st.tickets[0].rec = rx;
 T.st.tickets[1].rec = rx;
 T.st.tickets[2].rec = { s: 1, cheese: 1, a: 1, an: 1, b: -1, bn: 0 };
-function buildTo(slot, rec) {
-    T.paintSauce(slot, rec.s, 900);
-    if (rec.cheese) T.applyIngredient('cheese', 0, slot);
-    if (rec.a >= 0) for (let i = 0; i < rec.an; i++) T.applyIngredient('tray', rec.a, slot);
-    if (rec.b >= 0) for (let i = 0; i < rec.bn; i++) T.applyIngredient('tray', rec.b, slot);
-}
 buildTo(0, rx);
 buildTo(1, rx);
 ok(T.st.tickets.filter((t) => t.filled).length === 2, 'both identical orders are served');
@@ -299,14 +275,20 @@ buildTo(2, rx);
 ok(T.st.made === 2, 'the two finished pizzas ship');
 ok(T.st.tickets.length === 1 && T.st.tickets[0].filled === 0, 'the untouched identical order stays open');
 // survival: the belt carries pizzas to the box
-T.openNet(sg);
+const sg1 = T.ingest({ type: T.EVENT_TYPE, sender: "@a:x", event_id: "$20", origin_server_ts: now, content: { v: 1, kind: "new", game: "4444555566667777", lt: 3, mode: "survival", secs: 0 } });
+T.ingest({ type: T.EVENT_TYPE, sender: "@a:x", event_id: "$21", origin_server_ts: now, content: { v: 1, kind: "start", game: "4444555566667777", players: ["@a:x"], lt: [3], mode: "survival", secs: 0, seed: 3 } });
+T.openNet(sg1);
 T.net.t0 -= 4000;
 T.stationStep(4000);
-ok(T.st.tickets.length === 1, "survival spawns its first pizza");
+ok(T.st.tickets.length === 1 && T.st.pizzas.length === 1, "survival spawns its first order and pizza");
 const p0 = T.st.pizzas[0];
-p0.x = T.SHIP_X - 1;
-T.advanceBelt(100);
-ok(T.st.misses === 1 && T.st.tickets.length === 0, "an unfinished pizza is lost at the end");
+ok(p0.x < 0, "a new pizza starts off the left edge");
+p0.x = T.SHIP_X;
+T.advanceBelt(1);
+ok(T.st.misses === 0 && T.st.pizzas.length === 1, "an unfinished pizza still on screen is not lost yet");
+p0.x = 5000;
+T.advanceBelt(1);
+ok(T.st.misses === 1 && T.st.pizzas.length === 0, "an unfinished pizza is lost once it leaves the screen");
 const sg2 = T.ingest({ type: T.EVENT_TYPE, sender: "@a:x", event_id: "$30", origin_server_ts: now, content: { v: 1, kind: "new", game: "7777888899990000", lt: 3, mode: "survival", secs: 0 } });
 T.ingest({ type: T.EVENT_TYPE, sender: "@a:x", event_id: "$31", origin_server_ts: now, content: { v: 1, kind: "start", game: "7777888899990000", players: ["@a:x"], lt: [3], mode: "survival", secs: 0, seed: 5 } });
 T.openNet(sg2);
