@@ -302,7 +302,7 @@ export function Log() {
     const lines = () => (game().log || []).slice(-3);
     return (
         <Show when={lines().length}>
-            <ol class="paper flat log" ref={torn("tb", 2, 51)}>
+            <ol class="log">
                 <For each={lines()}>{(line) => <li>{line}</li>}</For>
             </ol>
         </Show>

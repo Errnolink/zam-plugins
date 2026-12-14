@@ -3,7 +3,8 @@ import { createEffect, createMemo, For, onCleanup, onMount, Show } from "solid-j
 import { CARDS, HAND_MAX, KIND_NAME, blockCards, hasDefence, optName, playOptions } from "../rules.js";
 import { Sfx } from "../sfx.js";
 import { draw } from "../ui/board-view.js";
-import { cardClick } from "../ui/choices.js";
+import { cardClick, cardOptions, setOpt } from "../ui/choices.js";
+import { sound } from "../audio.js";
 import { sendAct } from "../ui/moves.js";
 import { lostReason, unplayableReason } from "../ui/reasons.js";
 import { seatOf } from "../ui/room.js";
@@ -41,6 +42,7 @@ function handModel() {
             title: unplayable ? unplayableReason(st, slot, id) : CARDS[id].opts.map(optName).join(" or "),
             lost: CARDS[id].opts.map((o) => lostReason(st, o.k)),
             costly: picking && !unplayable && !isReaction(id),
+            choices: sel.card === id ? cardOptions() : [],
         });
     }
     return { ids: ids.slice(), look, note: ids.length ? "" : "No cards in hand." };
@@ -106,8 +108,10 @@ export function Card(props) {
     };
     const look = () => props.look || {};
     return (
-        <button
-            type="button"
+        // a div, so the option buttons can sit inside it
+        <div
+            role="button"
+            tabindex="0"
             ref={props.still ? undefined : arrive}
             data-id={props.id}
             class={"card " + (card.side ? "dwarves" : "dragon")}
@@ -117,6 +121,11 @@ export function Card(props) {
             onPointerEnter={props.onHover}
             onPointerLeave={props.onLeave}
             onClick={() => cardClick(props.id)}
+            onKeyDown={(e) => {
+                if (e.key !== "Enter" && e.key !== " ") return;
+                e.preventDefault();
+                cardClick(props.id);
+            }}
         >
             <span class="stock" style={{ "--torn": cardEdge(props.id) }} />
             <span class="face">
@@ -145,6 +154,38 @@ export function Card(props) {
                 </span>
             </span>
             <Orb state={"cost" + (free ? " free" : "")} title={free ? "Free: blocks an attack without using an action" : "Costs one action"} />
+            <Show when={look().choices && look().choices.length}>
+                <span class="choices">
+                    <For each={look().choices}>{(oi) => <Choice option={card.opts[oi]} side={card.side} onPick={() => setOpt(oi)} />}</For>
+                </span>
+            </Show>
+        </div>
+    );
+}
+
+/** One option of a picked card with two, as a glowing square above the card; a tap chooses it. */
+function Choice(props) {
+    const o = props.option;
+    return (
+        <button
+            type="button"
+            class="choice"
+            title={KIND_NAME[o.k] + (o.n ? " " + o.n : "")}
+            onPointerEnter={() => sound("tick", { v: 0.6 })}
+            onClick={(e) => {
+                // the tap chooses the option; it must not reach the card, which would put it back
+                e.stopPropagation();
+                sound("lock", { v: 0.7, rate: 1.15 });
+                props.onPick();
+            }}
+        >
+            <Wax kind={props.side ? "woad" : ""} icon={o.k} />
+            <span class="name">
+                {KIND_NAME[o.k]}
+                <Show when={o.n}>
+                    <span class="num">{o.n}</span>
+                </Show>
+            </span>
         </button>
     );
 }

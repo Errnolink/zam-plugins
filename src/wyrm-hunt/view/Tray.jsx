@@ -1,11 +1,11 @@
 // The prompts above the hand: what the player can do now that is not a card. Keep or swap the
 // starting hand, confirm the dwarves' places, pick a card's option, answer an attack, discard,
 // play or cancel a picked play, break free, join, or play again.
-import { createMemo, createSignal, For, Index, Match, Show, Switch } from "solid-js";
-import { CARDS, DWARVES, KIND_NAME, defenceKind } from "../rules.js";
+import { createMemo, createSignal, Index, Match, Show, Switch } from "solid-js";
+import { DWARVES, KIND_NAME, defenceKind } from "../rules.js";
 import { sound } from "../audio.js";
 import { joinOpenGame, rematch } from "../ui/actions.js";
-import { answerAttack, clearSel, dropBlocks, sendChosen, setOpt, tapHit } from "../ui/choices.js";
+import { answerAttack, cardOptions, clearSel, dropBlocks, sendChosen, tapHit } from "../ui/choices.js";
 import { sendAct } from "../ui/moves.js";
 import { isDone, seatOf } from "../ui/room.js";
 import { curGame, refresh } from "../ui/screens.js";
@@ -31,11 +31,7 @@ function trayModel() {
     m.rematch = finished && slot !== -1 && g.players[0] && g.players[1] && !g.cancelled;
     m.breakFree = PICKING.has(state) && slot === 0 && st.dragon.netted && st.actionsUsed === 0 && st.actionsMax === 2;
     m.canRedraw = !!st && slot !== -1 && !st.redrawn[slot];
-    if (state === "option") {
-        const opts = [];
-        for (const o of sel.all) if (!opts.includes(o.opt)) opts.push(o.opt);
-        m.options = opts.length > 1 ? opts.map((oi) => ({ oi, o: CARDS[sel.card].opts[oi], side: CARDS[sel.card].side })) : [];
-    }
+    m.choosing = cardOptions().length > 0;
     if (st && st.pending && (state === "blocking" || state === "watching") && st.winner === -1) m.hits = hitsOf(st, state === "blocking" ? sel.blocks : [], state === "blocking");
     return m;
 }
@@ -84,10 +80,7 @@ export function Tray() {
                         </Show>
                     </div>
                 </Match>
-                <Match when={model().state === "option" && model().options.length}>
-                    <div class="opt-pick">
-                        <For each={model().options}>{(opt, n) => <OptionSlip {...opt} delay={n() * 60} />}</For>
-                    </div>
+                <Match when={model().choosing}>
                     <div class="buttons">
                         <button type="button" class="btn" onClick={cancelPlan}>
                             Cancel
@@ -174,32 +167,6 @@ export function PlayAgain(props) {
     return (
         <button type="button" class={"btn primary" + (props.big ? " big" : "")} disabled={busy()} onClick={go}>
             Play again
-        </button>
-    );
-}
-
-/** One of a picked card's two options, as a slip of paper; a tap chooses it. */
-function OptionSlip(props) {
-    return (
-        <button
-            type="button"
-            class="paper opt-slip"
-            ref={torn("tb", 3, 60 + props.oi)}
-            style={{ "animation-delay": props.delay + "ms" }}
-            title={KIND_NAME[props.o.k] + (props.o.n ? " " + props.o.n : "")}
-            onPointerEnter={() => sound("tick", { v: 0.6 })}
-            onClick={() => {
-                sound("lock", { v: 0.7, rate: 1.15 });
-                setOpt(props.oi);
-            }}
-        >
-            <Wax kind={props.side ? "woad" : ""} icon={props.o.k} />
-            <span class="name">
-                {KIND_NAME[props.o.k]}
-                <Show when={props.o.n}>
-                    <span class="num"> {props.o.n}</span>
-                </Show>
-            </span>
         </button>
     );
 }

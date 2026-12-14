@@ -48,6 +48,13 @@ export function cardClick(id) {
 export function setOpt(oi) {
     pick({ type: "option", oi });
 }
+/** The options of the picked card the player still has to choose between, as indices into its options; empty when there is no choice to make. */
+export function cardOptions() {
+    if (turnState() !== "option") return [];
+    const options = [];
+    for (const o of picks().all) if (!options.includes(o.opt)) options.push(o.opt);
+    return options.length > 1 ? options : [];
+}
 /** A tap on hit i of the attack: blocks it, or answers the attack when it is blocked already. */
 export function tapHit(i) {
     if (turnState() !== "blocking") return;
