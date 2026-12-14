@@ -1,0 +1,104 @@
+    <body>
+        <section class="view" id="lobby">
+            <div class="lobby-head">
+                <h1>Pizza Panic</h1>
+                <button class="btn primary" id="new-game" type="button">
+                    New round
+                </button>
+                <button class="btn" data-sfx-toggle type="button"></button>
+            </div>
+            <div class="opt-row">
+                <label class="opt"
+                    >Mode
+                    <select id="mode">
+                        <option value="round">Round: most pizzas</option>
+                        <option value="survival">Survival: 3 mistakes</option>
+                    </select></label
+                >
+                <label class="opt" id="secs-opt"
+                    >Length
+                    <select id="secs">
+                        <option value="60">1 min</option>
+                        <option value="120">2 min</option>
+                        <option value="180" selected>3 min</option>
+                        <option value="300">5 min</option>
+                    </select></label
+                >
+                <label class="opt check"
+                    ><input type="checkbox" id="post-invite" checked /> Post an
+                    invite to the chat</label
+                >
+            </div>
+            <p class="note" id="lobby-note" hidden></p>
+            <div class="section">
+                <h2>Your rounds</h2>
+                <ul class="games" id="my-games"></ul>
+                <p class="empty" id="my-empty">No rounds yet.</p>
+            </div>
+            <div class="section">
+                <h2>Open rounds</h2>
+                <ul class="games" id="open-games"></ul>
+                <p class="empty" id="open-empty">Nobody is at the counter.</p>
+            </div>
+            <div class="section">
+                <h2>Finished</h2>
+                <ul class="games" id="done-games"></ul>
+                <p class="empty" id="done-empty">No finished rounds.</p>
+            </div>
+            <div class="section">
+                <h2>How to play</h2>
+                <ol class="rules">
+                    <li>Paint the sauce: drag a sauce bottle over a pizza and keep painting until the ring passes 60%.</li>
+                    <li>Add the cheese and toppings by dragging their trays onto a pizza. A bare tap does nothing.</li>
+                    <li>A finished pizza serves the matching order closest to expiring, wherever it sits on the belt.</li>
+                    <li>Round: the belt holds three fixed slots. The lead pizza, in the rightmost slot, ships once it is finished, and the line steps right.</li>
+                    <li>Survival: there are no slots. The belt speeds up with every pizza you ship.</li>
+                    <li>Lost pizzas and expired tickets are mistakes. Three mistakes fire you.</li>
+                    <li>Undo takes the last ingredient back: tap the UNDO button on the counter or press U.</li>
+                    <li>Anyone can open a round, and clicking a chef on the board watches their counter.</li>
+                </ol>
+            </div>
+        </section>
+
+        <section class="view" id="game" hidden>
+            <div class="bar">
+                <button class="btn" id="back" type="button">&#8592; Rounds</button>
+                <div class="round-title" id="round-title"></div>
+                <span class="clock" id="clock"></span>
+                <span class="link" id="link" title="How live updates reach this device"></span>
+                <button class="btn" id="end" type="button" hidden>End round</button>
+                <button class="btn" id="leave" type="button" hidden>Leave</button>
+                <button class="btn" id="delete" type="button" hidden>Delete</button>
+                <button class="btn" data-sfx-toggle type="button"></button>
+            </div>
+            <div class="status" id="status" aria-live="polite"></div>
+            <div id="stage">
+                <canvas
+                    id="kitchen"
+                    tabindex="0"
+                    aria-label="Pizza counter. Drag a sauce, the cheese or a topping onto a pizza. A correct pizza ships itself."
+                ></canvas>
+                <div class="panel" id="lobby-panel" hidden>
+                    <h2 id="lobby-title">The counter</h2>
+                    <ul class="roster" id="roster"></ul>
+                    <p class="note" id="lobby-hint"></p>
+                    <div class="row">
+                        <button class="btn primary" id="join" type="button" hidden>Join this round</button>
+                        <button class="btn primary" id="start" type="button" hidden>Start the shift</button>
+                    </div>
+                </div>
+                <div class="board" id="board" hidden>
+                    <h2>Chefs</h2>
+                    <ul id="board-list"></ul>
+                    <p class="note" id="board-note"></p>
+                </div>
+                <div class="panel" id="card-panel" hidden>
+                    <h2 id="card-title">Results</h2>
+                    <div id="card-table"></div>
+                    <div class="row">
+                        <button class="btn primary" id="again" type="button" hidden>New round</button>
+                        <button class="btn" id="card-close" type="button">Close</button>
+                    </div>
+                </div>
+            </div>
+        </section>
