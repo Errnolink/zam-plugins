@@ -14,6 +14,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Lensflare, LensflareElement } from "three/examples/jsm/objects/Lensflare.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
+import { Resolution } from "./board/resolution.js";
 import { BloomEffect, EffectComposer, EffectPass, RenderPass, FXAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from "postprocessing";
 import { AREAS } from "./rules.js";
 import { SQRT3, BOARD_RADIUS, VALLEY_RADIUS, DRAGON_SIDE, DWARVES_SIDE, hexCentre, hexDistance, hexRound, hexNoise, hexGeometry, AXIS_Y } from "./board/geometry.js";
@@ -68,7 +69,8 @@ class Board {
             stencil: false,
             powerPreference: "high-performance",
         });
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        this.resolution = new Resolution(window.devicePixelRatio);
+        this.renderer.setPixelRatio(this.resolution.ratio);
         this.renderer.toneMapping = THREE.NoToneMapping;
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -141,8 +143,19 @@ class Board {
             ),
         );
         // FXAA smooths edges at about a third of SMAA's cost on integrated graphics
-        composer.addPass(new EffectPass(this.camera, new FXAAEffect()));
+        this.fxaa = new EffectPass(this.camera, new FXAAEffect());
+        composer.addPass(this.fxaa);
         this.composer = composer;
+        this.useFxaa();
+    }
+
+    /** FXAA costs about a fifth of a frame; at 1.75 device pixels per CSS pixel and above the edges are fine enough without it. */
+    useFxaa() {
+        const on = this.renderer.getPixelRatio() < 1.75;
+        const passes = this.composer.passes;
+        this.fxaa.enabled = on;
+        this.fxaa.renderToScreen = on;
+        passes[passes.indexOf(this.fxaa) - 1].renderToScreen = !on;
     }
 
     addLights() {
@@ -536,6 +549,15 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         this.camera.lookAt(target);
     }
 
+    /** Lowers or raises the board's resolution with the frame rate (see board/resolution.js). */
+    adjustResolution(ms) {
+        const ratio = this.resolution.sample(ms);
+        if (!ratio) return;
+        this.renderer.setPixelRatio(ratio);
+        this.resize();
+        this.useFxaa();
+    }
+
     resize() {
         const w = this.stage.clientWidth;
         const h = this.stage.clientHeight;
@@ -891,6 +913,8 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
 
     loop() {
         const now = performance.now();
+        // card pictures bake between the first frames: only the frames after them show the board's own cost
+        if (this.artDone) this.adjustResolution(now - this.lastFrame);
         const dt = Math.min((now - this.lastFrame) / 1000, 0.1);
         this.lastFrame = now;
         this.time += dt;
