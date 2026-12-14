@@ -558,7 +558,7 @@ body:has(.game.ended) #stage canvas.board3d {
     overflow: hidden;
     pointer-events: none;
 }
-/* a small paper tag over a figure: the dragon's wounds left, a dwarf's letter and health */
+/* a small dark tag over a figure, the board showing through: the dragon's wounds left, a dwarf's letter and health */
 .board3d-label {
     position: absolute;
     left: 0;
@@ -568,14 +568,15 @@ body:has(.game.ended) #stage canvas.board3d {
     gap: 4px;
     padding: 1px 7px 1px 3px;
     border-radius: 4px;
-    background: linear-gradient(var(--paper-0), var(--paper-1) 70%, var(--paper-2));
-    color: var(--ink);
+    background: rgba(16, 12, 9, 0.62);
+    color: #f3e6c8;
     font-size: 13px;
     line-height: 18px;
     white-space: nowrap;
     box-shadow:
-        0 1px 0 rgba(40, 22, 8, 0.5),
-        0 3px 6px rgba(0, 0, 0, 0.35);
+        inset 0 0 0 1px rgba(243, 230, 200, 0.14),
+        0 2px 5px rgba(0, 0, 0, 0.3);
+    backdrop-filter: blur(2px);
 }
 .board3d-label b {
     display: inline-grid;
@@ -1549,11 +1550,6 @@ button.lrow.pick:hover {
 .card.sel {
     filter: drop-shadow(0 0 0.2em var(--gilt-hi)) drop-shadow(0 0 0.6em rgba(244, 216, 138, 0.7)) var(--lift-1);
 }
-@property --reach {
-    syntax: "<percentage>";
-    inherits: false;
-    initial-value: 34%;
-}
 /* a picked card with two options: a glowing square for each above it, edge to edge across the
    card's width. The light gathers at the gap between them and fades outwards; the hovered one
    brightens and grows. */
@@ -1566,6 +1562,8 @@ button.lrow.pick:hover {
     display: flex;
     gap: 0.5em;
     margin-bottom: 0.6em;
+    /* one soft oval of light around the divider, reaching about a third into each square */
+    background: radial-gradient(ellipse 34% 62% at 50% 50%, rgba(255, 206, 92, 0.5), rgba(255, 190, 70, 0.18) 55%, transparent 100%);
     animation: choices-in 0.25s var(--ease-settle) both;
 }
 /* the divider: a thin line of light in the gap, stopping short of the card */
@@ -1584,8 +1582,7 @@ button.lrow.pick:hover {
     pointer-events: none;
 }
 .card .choice {
-    --glow: rgba(255, 206, 92, 0.5);
-    --reach: 34%;
+    position: relative;
     flex: 1;
     aspect-ratio: 1;
     min-width: 0;
@@ -1596,8 +1593,7 @@ button.lrow.pick:hover {
     gap: 0.2em;
     padding: 0;
     border: 0;
-    /* drawn from the divider towards the outer edge */
-    background: linear-gradient(to var(--towards), var(--glow), transparent var(--reach));
+    background: none;
     color: #fff4d6;
     font: 700 1.1em "Almendra", serif;
     text-shadow:
@@ -1605,25 +1601,35 @@ button.lrow.pick:hover {
         0 0 6px #1a0e04,
         0 0 12px rgba(26, 14, 4, 0.8);
     cursor: pointer;
-    transition:
-        scale 0.15s var(--ease-settle),
-        --reach 0.15s;
+    transition: scale 0.15s var(--ease-settle);
 }
-/* each square's light starts at the divider and fades outwards */
+/* the hovered square: more light, spreading out from the divider's side */
+.card .choice::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: radial-gradient(ellipse 85% 70% at var(--from) 50%, rgba(255, 214, 96, 0.55), rgba(255, 180, 60, 0.2) 50%, transparent 100%);
+    opacity: 0;
+    transition: opacity 0.15s;
+    pointer-events: none;
+}
 .card .choice:first-child {
-    --towards: left;
+    --from: 100%;
     transform-origin: 100% 100%;
 }
 .card .choice:last-child {
-    --towards: right;
+    --from: 0%;
     transform-origin: 0% 100%;
 }
 .card .choice:hover,
 .card .choice:focus-visible {
-    --glow: rgba(255, 214, 96, 0.85);
-    --reach: 70%;
     scale: 1.08;
     outline: none;
+}
+.card .choice:hover::before,
+.card .choice:focus-visible::before {
+    opacity: 1;
 }
 .card .choice .wax {
     --size: 2.4em;
