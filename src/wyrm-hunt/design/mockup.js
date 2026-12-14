@@ -624,7 +624,7 @@
             spec(card("dwarves", [["strike", 1], ["step", 1]], { size: "lg" }), "Inspect (250px): rule text"),
             spec(card("dwarves", [["strike", 1], ["step", 1]]), "Hand (172px)"),
             spec(card("dwarves", [["strike", 1], ["step", 1]], { size: "sm" }), "Small (124px)"),
-            spec(card("dwarves", [["strike", 1], ["step", 1]], { size: "xs" }), "Phone (96px)"),
+            spec(card("dwarves", [["strike", 1], ["step", 1]], { size: "xs" }), "Phone (100px): icon and value"),
         ],
         "hand-demo": () => {
             const el = hand(DRAGON_HAND());
