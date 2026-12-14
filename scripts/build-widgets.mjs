@@ -1,5 +1,5 @@
 // Rebuilds the "widgets" array in index.json from widgets/<id>/widget.html.
-// Usage, from the repo root: npm run build:widgets
+// Usage, from the repo root: pnpm build:widgets
 // Every other key in index.json is kept as it is. Exits 1 with one line per
 // problem if any widget fails validation, and writes nothing in that case.
 

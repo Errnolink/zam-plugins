@@ -16,36 +16,9 @@
 //   confirm     a complete play is picked and waits for Play (and the wound areas)
 //   submit      a complete play that needs no confirmation: it is sent at once
 //   sending     a move is on its way; every pick waits until it has arrived
-/*! robot3, bundled into the widget: https://github.com/matthewp/robot
- *
- * BSD 2-Clause License
- *
- * Copyright (c) 2019, Matthew Phillips
- * All rights reserved.
- *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions are met:
- *
- * 1. Redistributions of source code must retain the above copyright notice, this
- *    list of conditions and the following disclaimer.
- *
- * 2. Redistributions in binary form must reproduce the above copyright notice,
- *    this list of conditions and the following disclaimer in the documentation
- *    and/or other materials provided with the distribution.
- *
- * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
- * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
- * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
- * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
- * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
- * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
- * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- */
 import { createMachine, guard, immediate, interpret, reduce, state, transition } from "robot3";
 import { DIRS, ALL_HEXES, hk, setupHexOk, actorOf, hasDefence, playOptions, woundPlan, fitAlloc } from "../rules.js";
+import { unplayableReason } from "./reasons.js";
 
 /** The states in which the player is picking a play: a card, its option and its targets. */
 export const PICKING = new Set(["ready", "option", "target", "confirm"]);
@@ -61,6 +34,7 @@ const NO_PLAY = {
     cur: -1, // step and march: dwarf picked, waiting for its hex
     chosen: null, // a complete play
     alloc: [], // area for each dragon wound point of the chosen play
+    woundOrder: [], // the wound points past the armour, the one placed longest ago first
     manual: false, // the chosen play waits for Play
 };
 
@@ -121,7 +95,7 @@ function seqPrefix(moves, seq) {
 function withChosen(ctx, o, more = false) {
     const plan = woundPlan(ctx.st, o);
     const manual = more || !!(plan && plan.choose);
-    return { ...ctx, chosen: o, alloc: plan ? fitAlloc(ctx.st, plan) : [], manual };
+    return { ...ctx, chosen: o, alloc: plan ? fitAlloc(ctx.st, plan) : [], woundOrder: [], manual };
 }
 function withOption(ctx, oi) {
     const cands = ctx.all.filter((o) => o.opt === oi);
@@ -159,7 +133,7 @@ function settle(ctx) {
 function pickCard(ctx, { id }) {
     if (ctx.card === id) return { ...ctx, ...NO_PLAY };
     const all = playOptions(ctx.st, ctx.slot, id);
-    if (!all.length) return { ...ctx, ...NO_PLAY, note: "No legal use for that card now." };
+    if (!all.length) return { ...ctx, ...NO_PLAY, note: unplayableReason(ctx.st, ctx.slot, id) };
     const next = { ...ctx, ...NO_PLAY, card: id, all };
     const opts = new Set(all.map((o) => o.opt));
     return opts.size === 1 ? settle(withOption(next, all[0].opt)) : next;
@@ -261,12 +235,19 @@ function pickTap(ctx, { q, r }) {
     return i === -1 ? ctx : settle(pickDwarf(ctx, { i }));
 }
 
-function pickArea(ctx, { k, a }) {
+/**
+ * Puts a wound of the chosen play into dragon area `a` (Flight, Fire or Move). With several
+ * wounds past the armour, the one placed longest ago moves.
+ */
+function pickArea(ctx, { a }) {
     const plan = ctx.chosen && woundPlan(ctx.st, ctx.chosen);
-    if (!plan) return ctx;
+    if (!plan || !plan.choose) return ctx;
+    const order = ctx.woundOrder.length ? ctx.woundOrder : ctx.alloc.map((_, k) => k).slice(plan.armorLeft);
+    const k = order.find((x) => ctx.alloc[x] !== a);
+    if (k === undefined) return ctx;
     const wanted = ctx.alloc.slice();
     wanted[k] = a;
-    return { ...ctx, alloc: fitAlloc(ctx.st, plan, wanted) };
+    return { ...ctx, alloc: fitAlloc(ctx.st, plan, wanted), woundOrder: order.filter((x) => x !== k).concat([k]) };
 }
 
 // ---- Answering the rules --------------------------------------------------------------------
@@ -289,7 +270,7 @@ function toggleDiscard(ctx, { id }) {
     return { ...ctx, discard: ctx.discard.concat([id]) };
 }
 /** How many defence cards the player can block with. */
-export function blocksAvailable(ctx) {
+function blocksAvailable(ctx) {
     return ctx.st.hands[ctx.slot].filter((id) => hasDefence(id, ctx.slot)).length;
 }
 /** Toggles a block on hit i. With every defence card in use, a new pick replaces the oldest. */
@@ -314,7 +295,13 @@ const machine = createMachine(
         watching: state(...syncs),
         hands: state(keep("hands"), ...syncs, sendFrom),
         placing: state(keep("placing"), ...syncs, transition("tap", "placing", reduce(pickPlace)), sendFrom),
-        blocking: state(keep("blocking"), ...syncs, transition("block", "blocking", reduce(toggleBlock)), sendFrom),
+        blocking: state(
+            keep("blocking"),
+            ...syncs,
+            transition("block", "blocking", reduce(toggleBlock)),
+            transition("cancel", "blocking", reduce((ctx) => ({ ...ctx, blocks: [], picked: null }))),
+            sendFrom,
+        ),
         discarding: state(keep("discarding"), ...syncs, transition("card", "discarding", reduce(toggleDiscard)), sendFrom),
         ready: state(keep("ready"), ...syncs, ...picking),
         option: state(keep("option"), ...syncs, ...picking, toRoute("option", pickOption)),
@@ -368,30 +355,45 @@ export function targetsNow() {
     return targetsOf(ctx);
 }
 
+/** What card `id` could reach if the player picked it now: its first targets, over all its options. Null outside "ready". */
+export function cardReach(id) {
+    const ctx = service.context;
+    if (turnState() !== "ready") return null;
+    return targetsOf({ ...ctx, cands: playOptions(ctx.st, ctx.slot, id) });
+}
+
 /** The hexes and dwarves that take the next pick towards the play's targets. */
 function targetsOf(ctx) {
     const st = ctx.st;
     const t = { hexes: new Set(), dwarves: new Set() };
-    const cs = ctx.cands;
-    if (!cs.length) return t;
-    const k = cs[0].k;
-    if (k === "move" || k === "flight") cs.forEach((c) => t.hexes.add(hk(c.to[0], c.to[1])));
-    else if (k === "fire")
-        cs.forEach((c) => {
-            const d = DIRS[c.dir];
-            t.hexes.add(hk(st.dragon.pos[0] + d[0], st.dragon.pos[1] + d[1]));
-        });
-    else if (k === "bite" || k === "strike" || k === "crossbow") cs.forEach((c) => t.dwarves.add(c.target !== undefined ? c.target : c.dwarves[0]));
-    else if (k === "rally")
-        cs.forEach((c) => {
-            if (ctx.picks.every((x) => c.dwarves.includes(x))) c.dwarves.forEach((x) => t.dwarves.add(x));
-        });
-    else if (k === "step" || k === "march")
-        cs.forEach((c) => {
-            if (c.moves.length <= ctx.seq.length || !seqPrefix(c.moves, ctx.seq)) return;
-            const m = c.moves[ctx.seq.length];
-            if (ctx.cur === -1) t.dwarves.add(m[0]);
-            else if (m[0] === ctx.cur) t.hexes.add(hk(m[1], m[2]));
-        });
+    for (const c of ctx.cands) {
+        switch (c.k) {
+            case "move":
+            case "flight":
+                t.hexes.add(hk(c.to[0], c.to[1]));
+                break;
+            case "fire": {
+                const d = DIRS[c.dir];
+                t.hexes.add(hk(st.dragon.pos[0] + d[0], st.dragon.pos[1] + d[1]));
+                break;
+            }
+            case "bite":
+            case "strike":
+            case "crossbow":
+                t.dwarves.add(c.target !== undefined ? c.target : c.dwarves[0]);
+                break;
+            case "rally":
+                if (ctx.picks.every((x) => c.dwarves.includes(x))) c.dwarves.forEach((x) => t.dwarves.add(x));
+                break;
+            case "step":
+            case "march": {
+                if (c.moves.length <= ctx.seq.length || !seqPrefix(c.moves, ctx.seq)) break;
+                const m = c.moves[ctx.seq.length];
+                if (ctx.cur === -1) t.dwarves.add(m[0]);
+                else if (m[0] === ctx.cur) t.hexes.add(hk(m[1], m[2]));
+                break;
+            }
+        }
+    }
     return t;
 }

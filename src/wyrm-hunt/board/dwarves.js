@@ -2,7 +2,7 @@
 // victory celebration (mixed into Board.prototype by board3d.js).
 
 import * as THREE from "three";
-import { DWARF_IDLE, miniBase, DWARF_SHIELD, DWARF_PARTS, addHorns, addNetRoll, tuckBeard, assembleDwarf, DWARF_HEIGHT } from "./models.js";
+import { DWARF_IDLE, DWARF_SHIELD, DWARF_HEIGHT, buildDwarfFigure } from "./models.js";
 import { turnAngle, yawTowards, smooth, hexCentre, aimBone } from "./geometry.js";
 
 // A dead dwarf lies this far from its hex's centre (the hex's inner radius is about 0.87),
@@ -25,22 +25,7 @@ export const dwarfMethods = {
         const clips = {};
         for (const clip of m.barbarian.animations) clips[clip.name] = clip;
         const build = (i, info) => {
-            const { root, bones } = assembleDwarf(m, DWARF_PARTS[i]);
-            if (i === 1) {
-                addHorns(bones);
-                tuckBeard(root.getObjectByName("Barbarian_Head"));
-            }
-            if (i === 2) addNetRoll(bones);
-            const box = new THREE.Box3().setFromObject(root, true);
-            const k = DWARF_HEIGHT / (box.max.y - box.min.y);
-            root.scale.setScalar(k);
-            // a tip forward or back (rotation.x) is about the dwarf's own sideways axis
-            root.rotation.order = "YXZ";
-            root.position.y = 0.09;
-            const figure = new THREE.Group();
-            const base = miniBase(0.4, info.colour);
-            figure.add(base);
-            figure.add(root);
+            const { figure, root, bones, base } = buildDwarfFigure(m, i, info.colour);
             figure.visible = false;
             this.scene.add(figure);
             const mixer = new THREE.AnimationMixer(root);
@@ -281,6 +266,26 @@ export const dwarfMethods = {
         d.knock = { t: 0, away, strength };
     },
 
+    /**
+     * Dwarf i is held in the dragon's jaws for `len` seconds and shaken from side to side in
+     * time with its thrash (the bite clip rolls its head every 0.24 s, starting just after
+     * the jaws close).
+     */
+    shakeDwarf(i, len) {
+        this.dwarves[i].shake = { t: 0, len };
+    },
+
+    /**
+     * Dwarf i steps in towards the dragon to strike, `reach` far by `hit` seconds (when the
+     * blow lands), and steps back to the middle of his hex after it.
+     */
+    lungeDwarf(i, reach, hit) {
+        const d = this.dwarves[i];
+        if (!this.dragon.pos) return;
+        const toward = this.dragon.figure.position.clone().sub(d.figure.position).setY(0).normalize();
+        d.lunge = { t: 0, reach, hit, toward };
+    },
+
     animateDwarves(dt) {
         for (let i = 0; i < this.dwarves.length; i++) {
             const d = this.dwarves[i];
@@ -312,6 +317,18 @@ export const dwarfMethods = {
                 d.meet.t += dt;
                 d.figure.position.lerpVectors(d.meet.from, d.meet.to, smooth(d.meet.t / d.meet.walk));
             }
+            // stepping in to strike and back again
+            if (d.lunge && !d.knock) {
+                const l = d.lunge;
+                l.t += dt;
+                const k = l.t < l.hit ? smooth(l.t / l.hit) : 1 - smooth((l.t - l.hit - 0.15) / 0.45);
+                body.position.x = l.toward.x * l.reach * k;
+                body.position.z = l.toward.z * l.reach * k;
+                if (l.t >= l.hit + 0.6) {
+                    d.lunge = null;
+                    body.position.x = body.position.z = 0;
+                }
+            }
             // knocked back: slide away from the dragon and tip over a little, then recover
             if (d.knock) {
                 d.knock.t += dt;
@@ -326,6 +343,16 @@ export const dwarfMethods = {
                     d.knock = null;
                     body.position.x = body.position.z = 0;
                     body.rotation.x = 0;
+                }
+            }
+            if (d.shake) {
+                const sh = d.shake;
+                sh.t += dt;
+                const held = Math.sin(Math.PI * Math.min(1, sh.t / sh.len));
+                body.rotation.z = 0.2 * held * Math.sin(((sh.t - 0.05) / 0.24) * Math.PI * 2);
+                if (sh.t >= sh.len) {
+                    d.shake = null;
+                    body.rotation.z = 0;
                 }
             }
             if (d.lie) this.animateLying(d, dt);

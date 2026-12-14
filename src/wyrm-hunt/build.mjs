@@ -1,7 +1,7 @@
 // Builds the Wyrm Hunt widget from this folder into widgets/com.zam.wyrm-hunt/widget.html.
 //
-//   npm run build:wyrm-hunt            (then npm run build:widgets)
-//   npm run build:wyrm-hunt -- --watch (rebuilds on every change in this folder)
+//   pnpm build:wyrm-hunt         (then pnpm build:widgets)
+//   pnpm build:wyrm-hunt --watch (rebuilds on every change in this folder)
 //
 // Zam runs a widget as one self-contained HTML file, so the build inlines everything:
 // index.html is the page, style.css its styles, and game.js the entry of a script bundle
@@ -10,22 +10,28 @@
 // The models come from free asset packs (see README.md). They are downloaded at pinned
 // revisions, cached in node_modules/.cache, trimmed to the parts the board uses,
 // compressed (meshopt, then gzip, which the browser undoes with DecompressionStream), and
-// inlined as base64. The music, sounds and fonts are already compressed formats, which gzip
-// shrinks by a few per cent at most, so they go in as they are.
+// inlined as base64 strings. The music, sounds and fonts are already compressed formats,
+// which gzip shrinks by a few per cent at most, so they go in as they are.
 //
-// The script, the styles and the page are minified, and the script is gzipped behind a small
-// loader (see packScript). NOMINIFY=1 keeps the script readable and unpacked, for debugging.
+// The script, the styles and the page are minified (swc, Lightning CSS and svgo). The page's
+// markup and styles go into the script, which, with the models and sounds also inside, is
+// gzipped once more and stored as 7-bit text behind a small loader (see packScript).
+// NOMINIFY=1 keeps the script, styles and page readable and unpacked, for debugging.
 
-import { build, context, transformSync } from "esbuild";
+import { build, context } from "esbuild";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gzipSync } from "node:zlib";
 import { NodeIO } from "@gltf-transform/core";
 import { EXTMeshoptCompression, KHRMeshQuantization } from "@gltf-transform/extensions";
-import { dedup, mergeDocuments, meshopt, prune, quantize, unpartition, weld } from "@gltf-transform/functions";
+import { dedup, mergeDocuments, meshopt, prune, quantize, resample, unpartition, weld } from "@gltf-transform/functions";
 import { MeshoptEncoder } from "meshoptimizer";
+import { minify as swcMinify } from "@swc/core";
+import { transform as transformCss } from "lightningcss";
+import { optimize as optimizeSvg } from "svgo";
+import { collectCredits, creditsHtml, creditsMarkdown, packagePath } from "./attribution.mjs";
+import { gzipSmallest, packScript } from "./pack.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
@@ -132,7 +138,8 @@ async function readHexPiece(io, folder, name) {
 }
 
 async function compress(doc) {
-    await doc.transform(prune(), dedup(), weld(), quantize(), meshopt({ encoder: MeshoptEncoder, level: "medium" }));
+    // resample drops keyframes that linear interpolation between their neighbours reproduces
+    await doc.transform(resample(), prune(), dedup(), weld(), quantize(), meshopt({ encoder: MeshoptEncoder, level: "medium" }));
     return doc;
 }
 
@@ -179,6 +186,13 @@ async function buildScenery(io) {
     return io.writeBinary(await compress(doc));
 }
 
+/** The addresses of the model files the build downloads, for the credits. Textures and buffers come from the same folders. */
+function modelSources() {
+    const characters = Object.keys(CHARACTER_PARTS).map((name) => `${ADVENTURERS}/${name}.glb`);
+    const scenery = Object.entries(SCENERY).flatMap(([folder, names]) => names.map((name) => `${HEXAGONS}/${folder}/${name}.gltf`));
+    return [DRAGON.url, ...characters, ...scenery];
+}
+
 /** The compressed models as a JS module of base64 strings, cached until this file changes. */
 async function assetModule() {
     const key = createHash("sha256").update(readFileSync(fileURLToPath(import.meta.url))).digest("hex").slice(0, 16);
@@ -195,10 +209,13 @@ async function assetModule() {
         rogue: await buildCharacter(io, "Rogue"),
         scenery: await buildScenery(io),
     };
-    for (const [name, bytes] of Object.entries(assets))
-        console.log(`${name}.glb: ${(bytes.length / 1024).toFixed(0)} KB, gzipped ${(gzipSync(bytes, { level: 9 }).length / 1024).toFixed(0)} KB`);
-    const code = Object.entries(assets)
-        .map(([name, bytes]) => `export const ${name} = "${gzipSync(bytes, { level: 9 }).toString("base64")}";`)
+    const packed = {};
+    for (const [name, bytes] of Object.entries(assets)) {
+        packed[name] = await gzipSmallest(bytes);
+        console.log(`${name}.glb: ${(bytes.length / 1024).toFixed(0)} KB, gzipped ${(packed[name].length / 1024).toFixed(0)} KB`);
+    }
+    const code = Object.entries(packed)
+        .map(([name, bytes]) => `export const ${name} = "${Buffer.from(bytes).toString("base64")}";`)
         .join("\n");
     writeFileSync(path, code);
     return code;
@@ -206,15 +223,30 @@ async function assetModule() {
 
 const models = await assetModule();
 const options = {
-    entryPoints: [join(here, "game.js")],
+    entryPoints: ["game.js"],
+    absWorkingDir: here,
     bundle: true,
     write: false,
     format: "iife",
-    minify: !process.env.NOMINIFY,
-    legalComments: "inline",
+    // swc minifies the bundle in writeWidget
+    minify: false,
+    // the licences of bundled code reach the widget through the credits (see credits.mjs)
+    legalComments: "none",
+    // lists the bundled files, to check that the credits cover them
+    metafile: true,
     target: "es2020",
-    loader: { ".svg": "text", ".woff2": "dataurl", ".png": "dataurl", ".jpg": "dataurl", ".mp3": "dataurl" },
+    loader: { ".woff2": "dataurl", ".png": "dataurl", ".jpg": "dataurl", ".mp3": "dataurl", ".ogg": "dataurl" },
     plugins: [
+        {
+            name: "minify-svg",
+            setup(b) {
+                // 2 decimals is a hundredth of a unit in the icons' 512-unit view box
+                b.onLoad({ filter: /\.svg$/ }, (args) => ({
+                    contents: optimizeSvg(readFileSync(args.path, "utf8"), { multipass: true, floatPrecision: 2 }).data,
+                    loader: "text",
+                }));
+            },
+        },
         {
             name: "wyrm-assets",
             setup(b) {
@@ -225,54 +257,70 @@ const options = {
         {
             name: "write-widget",
             setup(b) {
-                b.onEnd((result) => {
+                b.onEnd(async (result) => {
                     if (result.errors.length) return;
-                    writeWidget(result.outputFiles[0].text);
+                    await writeWidget(result.outputFiles[0].text, Object.keys(result.metafile.inputs));
                 });
             },
         },
     ],
 };
 
-/** Puts the page, its styles and the script bundle together into widget.html. */
-function writeWidget(code) {
-    if (code.includes("</script")) throw new Error("bundle contains </script");
+/**
+ * Puts the page, its styles, the credits and the script bundle together into widget.html, and
+ * writes CREDITS.md.
+ *
+ * The page's markup and styles travel inside the packed script, which compresses them about
+ * fivefold. The script adds them before its own code runs; until then the body is empty.
+ *
+ * @param {string} bundle
+ * @param {string[]} inputs the bundled files, relative to this folder
+ */
+async function writeWidget(bundle, inputs) {
     // url("font:<package path>") in the styles becomes the font file as a data URL
-    const source = readFileSync(join(here, "style.css"), "utf8").replace(
-        /url\("font:([^"]+)"\)/g,
-        (_, path) => `url("data:font/woff2;base64,${readFileSync(join(root, "node_modules", path)).toString("base64")}")`,
-    );
-    const css = transformSync(source, { loader: "css", minify: true }).code;
-    const page = minifyPage(readFileSync(join(here, "index.html"), "utf8"));
-    const script = process.env.NOMINIFY ? `<script>${code}</script>` : packScript(code);
-    const html = page.replace("<!-- build:style -->", () => `<style>${css}</style>`).replace("<!-- build:script -->", () => script);
+    const fonts = [];
+    const source = readFileSync(join(here, "style.css"), "utf8").replace(/url\("font:([^"]+)"\)/g, (_, path) => {
+        fonts.push(path);
+        return `url("data:font/woff2;base64,${readFileSync(join(root, "node_modules", path)).toString("base64")}")`;
+    });
+    const css = transformCss({ code: Buffer.from(source), filename: "style.css", minify: true }).code.toString();
+
+    const files = inputs.filter((path) => !path.startsWith("wyrm-assets:"));
+    const credits = collectCredits({
+        local: files.filter((path) => packagePath(path) === null),
+        packages: [...files.map(packagePath).filter(Boolean), ...fonts],
+        downloads: modelSources(),
+    });
+    writeFileSync(join(here, "CREDITS.md"), creditsMarkdown(credits));
+    // after minifyPage, which would strip the indentation of the licence texts
+    const page = minifyPage(readFileSync(join(here, "index.html"), "utf8")).replace("<!-- build:credits -->", () => creditsHtml(credits));
+
+    let html;
+    if (process.env.NOMINIFY) {
+        if (bundle.includes("</script")) throw new Error("bundle contains </script");
+        html = page.replace("<!-- build:style -->", () => `<style>${css}</style>`).replace("<!-- build:script -->", () => `<script>${bundle}</script>`);
+    } else {
+        const markup = page.match(/<body>([\s\S]*)<!-- build:script -->/)[1];
+        const addPage =
+            `document.body.insertAdjacentHTML("afterbegin",${JSON.stringify(markup)});` +
+            `document.head.appendChild(Object.assign(document.createElement("style"),{textContent:${JSON.stringify(css)}}));`;
+        const script = await packScript(await minifyScript(addPage + bundle));
+        html = page.replace("<!-- build:style -->", "").replace(markup, "").replace("<!-- build:script -->", () => script);
+    }
+
     writeFileSync(widgetFile, html);
-    console.log(`widget.html: ${(html.length / 1024).toFixed(0)} KB`);
+    console.log(`widget.html: ${(Buffer.byteLength(html) / 1024).toFixed(1)} KB`);
 }
 
-/**
- * The script, gzipped and inlined as base64, with a small loader that unpacks it with the
- * browser's DecompressionStream and runs it. The code shrinks to about a quarter. The
- * licence notices of the bundled libraries stay readable in a plain-text block beside it.
- *
- * Unpacking finishes after the iframe's load event, and Zam sends its first widget API
- * request (`capabilities`) on that event. The loader keeps every message that arrives while
- * it unpacks and hands them to the script's own listeners once the script has run.
- * Without this, Zam's request times out and the widget gets no capabilities.
- */
-function packScript(code) {
-    // esbuild keeps comments that start with /*! or mention @license or @preserve
-    const legal = /\/\*!(?:(?!\*\/)[\s\S])*\*\/|\/\*(?:(?!\*\/)[\s\S])*?@(?:license|preserve)(?:(?!\*\/)[\s\S])*\*\//g;
-    const notices = [...new Set(code.match(legal) || [])].join("\n");
-    if (notices.includes("</script")) throw new Error("licence notices contain </script");
-    const packed = gzipSync(Buffer.from(code), { level: 9 }).toString("base64");
-    const loader =
-        `(async()=>{const q=[],k=(e)=>q.push(e);addEventListener("message",k);` +
-        `const b=atob("${packed}"),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);` +
-        `const t=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).text();` +
-        `const s=document.createElement("script");s.textContent=t;document.body.appendChild(s);removeEventListener("message",k);` +
-        `for(const e of q)dispatchEvent(new MessageEvent("message",{data:e.data,origin:e.origin,source:e.source,ports:[...e.ports]}))})()`;
-    return `<script type="text/plain" id="third-party-licenses">\n${notices}\n</script><script>${loader}</script>`;
+/** Minifies the bundle with swc, which compresses a few per cent smaller than esbuild's minifier. */
+async function minifyScript(code) {
+    const result = await swcMinify(code, {
+        ecma: 2020,
+        compress: { passes: 3 },
+        mangle: true,
+        format: { comments: false },
+    });
+    return result.code;
 }
 
 /**
