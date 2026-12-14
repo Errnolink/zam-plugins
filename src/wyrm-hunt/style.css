@@ -2384,10 +2384,34 @@ button.lrow.pick:hover {
         top: 88px;
         gap: 6px;
     }
+    /* each ledger lays its rows out in two columns, so it is half as tall */
     .ledger {
         flex: 1;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        column-gap: 6px;
         width: auto;
-        padding: 5px 8px 6px;
+        padding: 4px 6px 6px;
+    }
+    .ledger-head,
+    .ledger .ruled {
+        grid-column: 1 / -1;
+    }
+    .ledger .lrow {
+        width: auto;
+        margin: 0;
+        padding: 0;
+    }
+    /* the second row sits beside the first, under the rule too */
+    .ruled + .lrow + .lrow {
+        border-top-color: transparent;
+    }
+    .ledger-head .tally {
+        font-size: 17px;
+    }
+    .ledger-head .tally .slot {
+        width: 11px;
+        height: 11px;
     }
     .ledger-title {
         font-size: 14px;
@@ -2396,28 +2420,30 @@ button.lrow.pick:hover {
         --size: 20px;
     }
     .lrow {
-        grid-template-columns: 16px auto;
+        grid-template-columns: 14px auto;
         justify-content: start;
-        min-height: 21px;
-        gap: 6px;
+        min-height: 20px;
+        gap: 4px;
     }
     .lrow .name {
         display: none;
     }
     .lrow > .icon {
-        width: 16px;
-        height: 16px;
+        width: 14px;
+        height: 14px;
     }
     .lrow .wax {
-        --size: 16px;
-        font-size: 9px;
+        --size: 14px;
+        font-size: 8px;
     }
     .slot {
-        width: 10px;
-        height: 10px;
+        width: 8px;
+        height: 8px;
+        border-width: 1.2px;
     }
     .lrow .slots {
-        gap: 4px;
+        gap: 3px;
+        padding-top: 2px;
     }
     .game .log {
         display: none;
