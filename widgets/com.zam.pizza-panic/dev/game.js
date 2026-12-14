@@ -315,10 +315,18 @@
                     }
                 }
             }
+            /** The left and right edges of what the canvas shows, in game units. Wide
+             *  stages show more belt than the 720-unit play area. */
+            function screenEdges() {
+                const sc = view.scale || 1;
+                return { l: -view.ox / sc, r: W + view.ox / sc };
+            }
             function spawnPizza() {
                 const g = net && net.g;
                 const survival = g && g.mode === "survival";
-                const p = { sauce: -1, cov: 0, cheese: 0, counts: [0, 0, 0, 0], drops: [], x: ENTER_X, slot: 0, wasReady: false, serves: null, flashAt: 0 };
+                // start fully off the left edge so the pizza slides in rather than popping up
+                const enterX = Math.min(ENTER_X, screenEdges().l - PIZZA_R - 12);
+                const p = { sauce: -1, cov: 0, cheese: 0, counts: [0, 0, 0, 0], drops: [], x: enterX, slot: 0, wasReady: false, serves: null, flashAt: 0 };
                 if (survival) {
                     st.pizzas.push(p);
                 } else {
@@ -414,7 +422,8 @@
                 for (const p of st.pizzas) p.x += v * dt;
                 for (let i = st.pizzas.length - 1; i >= 0; i--) {
                     const p = st.pizzas[i];
-                    if (p.x < SHIP_X) continue;
+                    // an unfinished pizza is lost only once it has fully left the screen
+                    if (p.x - PIZZA_R < Math.max(SHIP_X, screenEdges().r)) continue;
                     if (isDone(p)) shipPizza(i);
                     else {
                         st.fx.push({ k: "toss", x: p.x, y: PIZZA_Y, t0: performance.now() });
@@ -542,11 +551,12 @@
                 sendScore(true);
             }
             function matchesOrder(rec, p) {
-                if (p.sauce !== rec.s || p.cov < SAUCE_DONE || p.cheese !== rec.cheese) return false;
+                // the order is a minimum: extra cheese or toppings never spoil a pizza
+                if (p.sauce !== rec.s || p.cov < SAUCE_DONE || p.cheese < rec.cheese) return false;
                 const need = [0, 0, 0, 0];
                 if (rec.a >= 0) need[rec.a] = rec.an;
                 if (rec.b >= 0) need[rec.b] = rec.bn;
-                for (let i = 0; i < 4; i++) if (p.counts[i] !== need[i]) return false;
+                for (let i = 0; i < 4; i++) if (p.counts[i] < need[i]) return false;
                 return true;
             }
             /** A pizza counts as done when it matches any order still open on the rail. */
