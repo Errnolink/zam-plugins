@@ -1856,37 +1856,34 @@ button.lrow.pick:hover {
     font-size: 15px;
     --paper-radius: 3px;
 }
-/* what a tap gives: one action for two cards */
+/* what a tap gives: one action for two cards. It sits left of the deck's foot, beside the
+   count, and fades while drawing is not possible */
 .deck .gain {
     position: absolute;
-    left: 50%;
-    top: -14px;
+    right: calc(100% + 6px);
+    bottom: -7px;
     z-index: 3;
     display: flex;
     align-items: center;
     gap: 3px;
-    padding: 3px 8px;
-    translate: -50% 0;
+    padding: 2px 7px;
     font-size: 15px;
     white-space: nowrap;
-    opacity: 0;
-    transform: translateY(6px);
-    transition:
-        opacity 0.2s,
-        transform 0.2s var(--ease-paper);
+    opacity: 0.6;
+    transition: opacity 0.2s;
     --paper-radius: 3px;
 }
+.deck.ready .gain {
+    opacity: 1;
+}
 .deck .gain .orb {
-    --size: 17px;
+    --size: 15px;
 }
 .deck .gain .icon {
     width: 16px;
     height: 16px;
 }
-.deck.ready:hover .gain {
-    opacity: 1;
-    transform: translateY(-10px);
-}
+
 
 /* ==== Prompts above the hand ========================================================================= */
 
@@ -2069,8 +2066,19 @@ button.lrow.pick:hover {
 .hit.blocked .by {
     filter: grayscale(0.8) opacity(0.45);
 }
+/* Fury is a rare extra: a small chip beside the hand count */
+.btn.fury {
+    min-height: 30px;
+    gap: 4px;
+    padding: 0 9px;
+    font-size: 15px;
+}
 .btn.fury .orb {
-    --size: 20px;
+    --size: 16px;
+}
+.btn.fury .icon {
+    width: 15px;
+    height: 15px;
 }
 
 /* ==== Turn band, ending ============================================================================= */
