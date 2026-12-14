@@ -9,7 +9,7 @@
                 "format": 1,
                 "id": "com.zam.pizza-panic",
                 "name": "Pizza Panic",
-                "version": "1.0.11",
+                "version": "1.0.12",
                 "description": "Multiplayer pizza counter for up to eight chefs: paint the sauce, drag the cheese and toppings onto the pizzas and ship them from the lead slot, with the Tarantella Napoletana looping in the background, in a timed round or a speeding-up survival shift.",
                 "author": "Zam",
                 "capabilities": [
@@ -1615,43 +1615,54 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 st.pizzas.splice(i, 1);
                 repackRoundSlots();
             }
-            /** Rounds: the lead pizza ships once it is right, chaining through ready ones.
-             *  Survival: the belt moves freely, so every finished pizza speeds off, wherever
-             *  it rides - the oldest pizza is the rightmost, not the last index. */
-            /** Orders are a minimum, so a loaded pizza can take a plain order that a plain
-             *  pizza needed, leaving the plain one matching nothing open. Reassign with
-             *  augmenting paths (front pizza first) so every pizza that can serve an order
-             *  gets one: the loaded pizza moves to the order only it can fill. */
+            /** Orders are a minimum, so one pizza can fit several orders and several pizzas
+             *  can fit one. The orders are dealt out afresh each time with augmenting paths,
+             *  front pizza first: the front pizza always gets an order when one fits it (a
+             *  pizza behind it gives its order up if nothing else fits), and a loaded pizza
+             *  moves to the order only it can fill. A pizza keeps its order when it can. */
             function rebalanceServes() {
                 if (!st) return;
                 const survival = !!(net && net.g && net.g.mode === "survival");
-                const order = st.pizzas.slice().sort((a, b) => (survival ? b.x - a.x : st.pizzas.indexOf(b) - st.pizzas.indexOf(a)));
+                const idx = new Map(st.pizzas.map((p, i) => [p, i]));
+                const order = st.pizzas.slice().sort((a, b) => (survival ? b.x - a.x : idx.get(b) - idx.get(a)));
+                const before = new Map();
+                const held = new Set();
+                for (const p of st.pizzas) {
+                    before.set(p, p.serves);
+                    if (p.serves) held.add(p.serves);
+                }
+                const el = elapsed();
+                const left = (t) => t.pat - (el - t.born);
+                const open = st.tickets.filter((t) => !t.filled || held.has(t)); // filled with no pizza here stays taken
                 const holder = new Map();
-                for (const p of st.pizzas) if (p.serves) holder.set(p.serves, p);
+                for (const p of st.pizzas) p.serves = null;
                 function augment(p, seen) {
-                    for (const t of st.tickets) {
-                        if (seen.has(t) || !matchesOrder(t.rec, p)) continue;
+                    const old = before.get(p);
+                    const cands = open.filter((t) => !seen.has(t) && matchesOrder(t.rec, p)).sort((x, y) => (x === old ? -1 : y === old ? 1 : left(x) - left(y)));
+                    for (const t of cands) {
+                        if (seen.has(t)) continue;
                         seen.add(t);
                         const q = holder.get(t);
-                        if (t.filled && !q) continue; // taken, with no pizza here to move
                         if (!q || augment(q, seen)) {
                             p.serves = t;
-                            t.filled = 1;
                             holder.set(t, p);
                             return true;
                         }
                     }
                     return false;
                 }
-                for (const p of order) {
-                    if (p.serves) continue;
-                    if (!st.tickets.some((t) => matchesOrder(t.rec, p))) continue;
-                    if (augment(p, new Set())) {
+                for (const p of order) augment(p, new Set());
+                for (const t of open) t.filled = holder.has(t) ? 1 : 0;
+                for (const p of st.pizzas) {
+                    if (p.serves && !before.get(p)) {
                         p.wasReady = true;
                         Sfx.play("notify", { v: 0.6 });
-                    }
+                    } else if (!p.serves && before.get(p)) p.wasReady = false;
                 }
             }
+            /** Rounds: the lead pizza ships once it is right, chaining through ready ones.
+             *  Survival: the belt moves freely, so every finished pizza speeds off, wherever
+             *  it rides - the oldest pizza is the rightmost, not the last index. */
             function shipChain() {
                 if (!st) return;
                 rebalanceServes();

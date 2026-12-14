@@ -235,7 +235,7 @@ T.paintSauce(2, dup.s, 900);
 if (dup.cheese) T.applyIngredient('cheese', 0, 2);
 if (dup.a >= 0) for (let i = 0; i < dup.an; i++) T.applyIngredient('tray', dup.a, 2);
 if (dup.b >= 0) for (let i = 0; i < dup.bn; i++) T.applyIngredient('tray', dup.b, 2);
-ok(T.st.made === 0 && T.st.tickets.length === 3 && !T.isDone(T.st.pizzas[2]), 'a pizza with no open matching order waits');
+ok(T.st.made === 1 && T.st.tickets.length === 2 && !T.isDone(T.st.pizzas[0]), 'the lead takes the order from the pizza behind it, which then waits');
 // two identical orders: filling both must not mark a third pizza done
 const hh = T.ingest({ type: T.EVENT_TYPE, sender: '@a:x', event_id: '$40', origin_server_ts: now, content: { v: 1, kind: 'new', game: '3333444455556666', lt: 3, mode: 'round', secs: 180 } });
 T.ingest({ type: T.EVENT_TYPE, sender: '@a:x', event_id: '$41', origin_server_ts: now, content: { v: 1, kind: 'start', game: '3333444455556666', players: ['@a:x'], lt: [3], mode: 'round', secs: 180, seed: 21 } });
@@ -293,6 +293,25 @@ buildTo(1, olive); // the olive pizza grabs the plain order first (its own slot)
 buildTo(2, plain); // the plain lead matches nothing open until the olive one moves over
 ok(T.st.made === 2, 'the plain lead and the olive pizza both ship');
 ok(T.st.tickets.length === 1 && T.st.tickets[0].rec.a === 1, 'only the mushroom order is left');
+// two plain pizzas, one plain order: the one behind finishes first, the lead still gets it
+const hs = T.ingest({ type: T.EVENT_TYPE, sender: '@a:x', event_id: '$92', origin_server_ts: now, content: { v: 1, kind: 'new', game: 'feed1111feed1111', lt: 3, mode: 'round', secs: 180 } });
+T.ingest({ type: T.EVENT_TYPE, sender: '@a:x', event_id: '$93', origin_server_ts: now, content: { v: 1, kind: 'start', game: 'feed1111feed1111', players: ['@a:x'], lt: [3], mode: 'round', secs: 180, seed: 43 } });
+T.openNet(hs);
+T.net.t0 -= 4000;
+T.stationStep(4000);
+T.st.nextSpawn = 0;
+T.stationStep(T.st.lastEl + 10);
+T.st.nextSpawn = 0;
+T.stationStep(T.st.lastEl + 10);
+const hot = { s: 1, cheese: 0, a: -1, an: 0, b: -1, bn: 0 };
+T.st.tickets[0].rec = { s: 0, cheese: 1, a: -1, an: 0, b: -1, bn: 0 };
+T.st.tickets[1].rec = { s: 1, cheese: 0, a: 2, an: 1, b: -1, bn: 0 };
+T.st.tickets[2].rec = hot;
+buildTo(1, hot);
+ok(T.isDone(T.st.pizzas[1]) && T.st.made === 0, 'the pizza behind takes the one plain order');
+buildTo(2, hot);
+ok(T.st.made === 1, 'the lead takes the order over and ships');
+ok(!T.isDone(T.st.pizzas[T.st.pizzas.length - 1]) && T.st.tickets.length === 2, 'the other plain pizza waits for an order');
 // survival: the belt carries pizzas to the box
 const sg1 = T.ingest({ type: T.EVENT_TYPE, sender: "@a:x", event_id: "$20", origin_server_ts: now, content: { v: 1, kind: "new", game: "4444555566667777", lt: 3, mode: "survival", secs: 0 } });
 T.ingest({ type: T.EVENT_TYPE, sender: "@a:x", event_id: "$21", origin_server_ts: now, content: { v: 1, kind: "start", game: "4444555566667777", players: ["@a:x"], lt: [3], mode: "survival", secs: 0, seed: 3 } });
