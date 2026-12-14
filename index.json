@@ -29,8 +29,8 @@
         {
             "id": "com.zam.dpdfnet",
             "name": "DPDFNet noise filter",
-            "version": "1.2.0",
-            "description": "Clearer AI noise removal for your microphone in calls (Ceva's DPDFNet-2). Runs on your device; heavier than the built-in DeepFilterNet3, which stands in on devices too slow for it.",
+            "version": "1.2.1",
+            "description": "Clearer AI noise removal for your microphone in calls (Ceva's DPDFNet-2). Runs on your device; heavier than the built-in DeepFilterNet3; FastEnhancer stands in on devices too slow for it.",
             "author": "az4521",
             "path": "plugins/com.zam.dpdfnet"
         },

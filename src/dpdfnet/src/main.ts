@@ -15,7 +15,7 @@ const plugin: PluginModule = {
             id: "dpdfnet",
             label: "DPDFNet",
             description:
-                "AI noise removal that runs on your device, clearer than DeepFilterNet3 but heavier: devices too slow for it use DeepFilterNet3 instead. Downloads about 25 MB the first time (in the desktop and Android apps, another 25 to 45 MB for its native runtime).",
+                "AI noise removal that runs on your device, clearer than DeepFilterNet3 but heavier: devices too slow for it use FastEnhancer instead. Downloads about 25 MB the first time (in the desktop and Android apps, another 25 to 45 MB for its native runtime).",
             available: d.available,
             prepare: d.prepare,
             prefetch: d.prefetch,
