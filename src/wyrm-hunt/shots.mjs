@@ -33,6 +33,7 @@ const SCENES = {
     "phone-notice": { device: PHONE, side: DWARVES, hand: DWARF_HAND, pending: { attacker: DRAGON, defender: DWARVES, k: "fire", by: [], hits: [{ target: 0, dmg: 2 }], alloc: [] }, tapHit: true, tapCard: "rally 1", show: "page" },
     // at 2x, the software renderer captures a frame from before the notice appeared
     notice: { device: { ...DESKTOP, deviceScaleFactor: 1 }, side: DRAGON, hand: DRAGON_HAND, tapCard: "guard", show: "page" },
+    "phone-dwarf": { device: PHONE, side: DWARVES, hand: DWARF_HAND, show: "page" },
     "phone-menu": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, menu: true, show: "page" },
     "phone-choice": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, pick: "bite 2/move 2", show: "page" },
     start: { device: DESKTOP, side: DWARVES, fresh: true, show: "page" },

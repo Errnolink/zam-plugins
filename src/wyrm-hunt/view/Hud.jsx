@@ -332,13 +332,14 @@ export function ActionOrbs() {
             {(m) => (
                 <div class={"paper flat actions" + (m().three ? " three" : "") + (m().mine ? "" : " theirs")} title={m().mine ? "Your actions left this turn" : "The other side's actions this turn"}>
                     <Index each={m().orbs}>{(state) => <Orb state={state()} />}</Index>
+                    <FuryButton />
                 </div>
             )}
         </Show>
     );
 }
 
-/** Fury: the Warden takes a wound for a third action, once a game. */
+/** Fury: the Warden takes a wound for a third action, once a game. It sits beside the action orbs it adds to. */
 export function FuryButton() {
     const show = () => {
         const g = game();
@@ -349,7 +350,6 @@ export function FuryButton() {
         <Show when={show()}>
             <button type="button" class="btn fury" title="The Warden loses 1 health; the dwarves get a third action" onClick={() => sendAct({ t: "fury" })}>
                 <Orb state="plus" />
-                <Icon name="fury" />
                 Fury
             </button>
         </Show>

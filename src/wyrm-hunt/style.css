@@ -1700,8 +1700,8 @@ button.lrow.pick:hover {
     bottom: 18px;
     display: flex;
     flex-direction: column;
-    align-items: flex-end;
-    gap: 12px;
+    align-items: center;
+    gap: 18px;
     pointer-events: none;
 }
 .pile > * {
@@ -1820,18 +1820,20 @@ button.lrow.pick:hover {
     font-size: 15px;
     --paper-radius: 3px;
 }
-/* what a tap gives: one action for two cards. It sits left of the deck's foot, beside the
-   count, and fades while drawing is not possible */
+/* what a tap gives: one action for two cards, as a tab on the deck's top edge. It fades
+   while drawing is not possible */
 .deck .gain {
     position: absolute;
-    right: calc(100% + 6px);
-    bottom: -7px;
+    left: 50%;
+    top: -11px;
     z-index: 3;
     display: flex;
     align-items: center;
-    gap: 3px;
-    padding: 2px 7px;
-    font-size: 15px;
+    gap: 2px;
+    padding: 2px 6px;
+    translate: -50% 0;
+    font-size: 14px;
+    line-height: 1;
     white-space: nowrap;
     opacity: 0.6;
     transition: opacity 0.2s;
@@ -1841,11 +1843,11 @@ button.lrow.pick:hover {
     opacity: 1;
 }
 .deck .gain .orb {
-    --size: 15px;
+    --size: 14px;
 }
 .deck .gain .icon {
-    width: 16px;
-    height: 16px;
+    width: 14px;
+    height: 14px;
 }
 
 
@@ -2047,19 +2049,19 @@ button.lrow.pick:hover {
 .hit.blocked .by {
     filter: grayscale(0.8) opacity(0.45);
 }
-/* Fury is a rare extra: a small chip beside the hand count */
-.btn.fury {
+/* Fury is a rare extra: a small chip just right of the action orbs, which it adds to */
+.actions .btn.fury {
+    position: absolute;
+    left: calc(100% + 8px);
+    top: 50%;
+    translate: 0 -50%;
     min-height: 30px;
-    gap: 4px;
-    padding: 0 9px;
+    gap: 5px;
+    padding: 0 10px 0 5px;
     font-size: 15px;
 }
 .btn.fury .orb {
-    --size: 16px;
-}
-.btn.fury .icon {
-    width: 15px;
-    height: 15px;
+    --size: 18px;
 }
 
 /* ==== Turn band, ending ============================================================================= */
@@ -2465,7 +2467,15 @@ button.lrow.pick:hover {
     .game .pile {
         right: 10px;
         bottom: calc(var(--cw) * 1.4 + 30px);
-        gap: 8px;
+        gap: 20px;
+    }
+    .actions .btn.fury {
+        min-height: 26px;
+        padding: 0 8px 0 4px;
+        font-size: 13px;
+    }
+    .btn.fury .orb {
+        --size: 16px;
     }
     .deck {
         width: 54px;
