@@ -816,7 +816,8 @@
         return "https://raw.githubusercontent.com/" + REPO + "/" + sha + "/" + path;
     }
 
-    // Pin one commit so index.json and the widget files always match.
+    // Read everything from the commit main points to right now, so index.json and the
+    // widget files come from the same commit and always match.
     function loadRepo() {
         if (repoRef) return repoRef;
         repoRef = fetchOk(

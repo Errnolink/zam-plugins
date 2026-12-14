@@ -62,8 +62,9 @@ Widgets published in this repo appear under Settings, Plugins, Widgets, where yo
    `icon.png` exists (see Icon below). It fails and changes nothing if any widget is invalid.
 3. Run `npm test`, then commit the widget file and `index.json` together.
 
-Zam fetches the file at a pinned commit and checks its SHA-256 and size against `index.json`,
-so change the file only through the build script.
+Zam fetches the file from the latest commit on `main` and checks its SHA-256 and size against
+that commit's `index.json`, so change the file only through the build script. Pushing to `main`
+publishes it.
 
 ## Icon (optional)
 
