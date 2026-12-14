@@ -6,12 +6,12 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
-import * as models from "wyrm-assets";
+import { modelBytes } from "wyrm-assets";
 import { rotateWorld, AXIS_Y, AXIS_Z, AXIS_X } from "./geometry.js";
 
 export async function loadModels() {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    const parse = async (name) => loader.parseAsync(await gunzip(base64Bytes(models[name])), "");
+    const parse = async (name) => loader.parseAsync(await gunzip(await modelBytes(name)), "");
     const [dragon, barbarian, knight, rogue, scenery] = await Promise.all(
         ["dragon", "barbarian", "knight", "rogue", "scenery"].map(parse),
     );
@@ -23,17 +23,10 @@ export async function loadModels() {
     return { dragon, barbarian, knight, rogue, pieces };
 }
 
-/** The build gzips each model; the browser's own DecompressionStream unpacks it. */
+/** The build gzips each model (see model-source.mjs); the browser's own DecompressionStream unpacks it. */
 function gunzip(bytes) {
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
     return new Response(stream).arrayBuffer();
-}
-
-function base64Bytes(text) {
-    const bin = atob(text);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out.buffer;
 }
 
 /**

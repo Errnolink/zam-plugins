@@ -13,6 +13,7 @@ Zam runs a widget as one self-contained HTML file. This folder is the game's sou
 | `pnpm build:wyrm-hunt --watch` | Rebuilds on every change to the scripts. Changes to `style.css` or `index.html` need a plain rebuild. |
 | `pnpm build:widgets` | Updates `index.json` with the widget's hash and size. Run it before committing. |
 | `pnpm test` | Runs the repo's tests. |
+| `pnpm build:wyrm-hunt:web` | Builds the game as a website in `_artifacts/wyrm-hunt-web/`: a small `index.html` and hash-named files that a service worker caches, so returning visitors download only what changed. |
 | `pnpm anim:wyrm-hunt sheet <clip> [views]` | Renders a contact sheet of a dragon clip to `_artifacts/anim/` (views: `side`, `front`, `head`, `top`; `FRAMES=n SIZE=px` set the grid). |
 | `pnpm anim:wyrm-hunt check <clip>` | Lists the clip's faults, worst first: clipping, sinking below the base, sliding feet and jerky joints. |
 | `pnpm shots:wyrm-hunt [scene ...]` | Screenshots the built widget in fixed situations (the hands, a card's two options, the phone layout, every card picture) to `_artifacts/shots/`. Every run gives the same game. |

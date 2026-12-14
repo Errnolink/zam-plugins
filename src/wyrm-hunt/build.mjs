@@ -2,6 +2,7 @@
 //
 //   pnpm build:wyrm-hunt         (then pnpm build:widgets)
 //   pnpm build:wyrm-hunt --watch (rebuilds on every change in this folder)
+//   pnpm build:wyrm-hunt --web   (the web build in _artifacts/wyrm-hunt-web/; see writeWeb)
 //
 // Zam runs a widget as one self-contained HTML file, so the build inlines everything:
 // index.html is the page, style.css its styles, and game.js the entry of a script bundle
@@ -22,8 +23,8 @@ import { build, context } from "esbuild";
 import { transformAsync } from "@babel/core";
 import solidPreset from "babel-preset-solid";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NodeIO } from "@gltf-transform/core";
 import { EXTMeshoptCompression, KHRMeshQuantization } from "@gltf-transform/extensions";
@@ -34,10 +35,14 @@ import { transform as transformCss } from "lightningcss";
 import { optimize as optimizeSvg } from "svgo";
 import { collectCredits, creditsHtml, creditsMarkdown, packagePath } from "./attribution.mjs";
 import { gzipSmallest, packScript } from "./pack.mjs";
+import { cachedModelBytes, fetchedModelSource, inlineModelSource } from "./model-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 const widgetFile = join(root, "widgets", "com.zam.wyrm-hunt", "widget.html");
+const WEB = process.argv.includes("--web");
+const webDir = join(root, "_artifacts", "wyrm-hunt-web");
+const webAssets = join(webDir, "assets");
 const cache = join(root, "node_modules", ".cache", "zam-plugin-build", "wyrm-hunt");
 mkdirSync(cache, { recursive: true });
 
@@ -224,20 +229,24 @@ async function assetModule() {
 }
 
 const models = await assetModule();
+// the web build fetches the models as files of their own
+const modelFiles = WEB ? writeModelFiles(models) : null;
 const options = {
     entryPoints: ["game.js"],
     absWorkingDir: here,
     bundle: true,
     write: false,
     format: "iife",
-    // swc minifies the bundle in writeWidget
+    // swc minifies the bundle in writeWidget and writeWeb
     minify: false,
     // the licences of bundled code reach the widget through the credits (see credits.mjs)
     legalComments: "none",
     // lists the bundled files, to check that the credits cover them
     metafile: true,
     target: "es2020",
-    loader: { ".woff2": "dataurl", ".png": "dataurl", ".jpg": "dataurl", ".mp3": "dataurl", ".ogg": "dataurl" },
+    // sounds and pictures: inside the script for the widget, files of their own for the web build
+    loader: Object.fromEntries([".woff2", ".png", ".jpg", ".mp3", ".ogg"].map((ext) => [ext, WEB ? "file" : "dataurl"])),
+    ...(WEB ? { outdir: webAssets, entryNames: "game", assetNames: "[name]-[hash]", publicPath: "assets" } : {}),
     plugins: [
         {
             // the UI is written in SolidJS: its JSX compiles to plain DOM code with babel-preset-solid
@@ -264,7 +273,10 @@ const options = {
             name: "wyrm-assets",
             setup(b) {
                 b.onResolve({ filter: /^wyrm-assets$/ }, () => ({ path: "wyrm-assets", namespace: "wyrm-assets" }));
-                b.onLoad({ filter: /.*/, namespace: "wyrm-assets" }, () => ({ contents: models, loader: "js" }));
+                b.onLoad({ filter: /.*/, namespace: "wyrm-assets" }, () => ({
+                    contents: WEB ? fetchedModelSource(modelFiles) : inlineModelSource(models),
+                    loader: "js",
+                }));
             },
         },
         {
@@ -272,29 +284,42 @@ const options = {
             setup(b) {
                 b.onEnd(async (result) => {
                     if (result.errors.length) return;
-                    await writeWidget(result.outputFiles[0].text, Object.keys(result.metafile.inputs));
+                    const inputs = Object.keys(result.metafile.inputs);
+                    if (WEB) await writeWeb(result.outputFiles, inputs);
+                    else await writeWidget(result.outputFiles[0].text, inputs);
                 });
             },
         },
     ],
 };
 
+/** The first 10 hex digits of a SHA-256: enough to tell any two versions of a file apart. */
+function contentHash(bytes) {
+    return createHash("sha256").update(bytes).digest("hex").slice(0, 10);
+}
+
+/** Writes each gzipped model to the web build's assets as <name>-<hash>.bin; returns their addresses. */
+function writeModelFiles(cached) {
+    rmSync(webDir, { recursive: true, force: true });
+    mkdirSync(webAssets, { recursive: true });
+    const files = {};
+    for (const [name, bytes] of Object.entries(cachedModelBytes(cached))) {
+        const file = `${name}-${contentHash(bytes)}.bin`;
+        writeFileSync(join(webAssets, file), bytes);
+        files[name] = "assets/" + file;
+    }
+    return files;
+}
+
 /**
- * Puts the page, its styles, the credits and the script bundle together into widget.html, and
- * writes CREDITS.md.
- *
- * The page's markup and styles travel inside the packed script, which compresses them about
- * fivefold. The script adds them before its own code runs; until then the body is empty.
- *
- * @param {string} bundle
- * @param {string[]} inputs the bundled files, relative to this folder
+ * The styles with their fonts, and the page with its credits; writes CREDITS.md.
+ * `fontUrl(path)` gives the CSS address of a font file from node_modules.
  */
-async function writeWidget(bundle, inputs) {
-    // url("font:<package path>") in the styles becomes the font file as a data URL
+function stylesAndPage(inputs, fontUrl) {
     const fonts = [];
     const source = readFileSync(join(here, "style.css"), "utf8").replace(/url\("font:([^"]+)"\)/g, (_, path) => {
         fonts.push(path);
-        return `url("data:font/woff2;base64,${readFileSync(join(root, "node_modules", path)).toString("base64")}")`;
+        return `url("${fontUrl(path)}")`;
     });
     const css = transformCss({ code: Buffer.from(source), filename: "style.css", minify: true }).code.toString();
 
@@ -307,6 +332,22 @@ async function writeWidget(bundle, inputs) {
     writeFileSync(join(here, "CREDITS.md"), creditsMarkdown(credits));
     // after minifyPage, which would strip the indentation of the licence texts
     const page = minifyPage(readFileSync(join(here, "index.html"), "utf8")).replace("<!-- build:credits -->", () => creditsHtml(credits));
+    return { css, page };
+}
+
+/**
+ * Puts the page, its styles, the credits and the script bundle together into widget.html, and
+ * writes CREDITS.md.
+ *
+ * The page's markup and styles travel inside the packed script, which compresses them about
+ * fivefold. The script adds them before its own code runs; until then the body is empty.
+ *
+ * @param {string} bundle
+ * @param {string[]} inputs the bundled files, relative to this folder
+ */
+async function writeWidget(bundle, inputs) {
+    // the fonts go into the styles as data URLs
+    const { css, page } = stylesAndPage(inputs, (path) => `data:font/woff2;base64,${readFileSync(join(root, "node_modules", path)).toString("base64")}`);
 
     let html;
     if (process.env.NOMINIFY) {
@@ -323,6 +364,117 @@ async function writeWidget(bundle, inputs) {
 
     writeFileSync(widgetFile, html);
     console.log(`widget.html: ${(Buffer.byteLength(html) / 1024).toFixed(1)} KB`);
+}
+
+/**
+ * Writes the web build: a small index.html, and every other file in assets/ under a name
+ * that carries a hash of its contents, so a file's name changes exactly when its contents do.
+ * A service worker (sw.js) keeps those files in the browser's Cache Storage and serves them
+ * from there: after a change, a phone downloads only the files that changed, usually just the
+ * script. The page itself always comes from the network first, so a new build shows at once.
+ *
+ * @param {import("esbuild").OutputFile[]} outputs the script and the sounds and pictures it imports
+ * @param {string[]} inputs the bundled files, relative to this folder
+ */
+async function writeWeb(outputs, inputs) {
+    const written = new Set(readdirSync(webAssets).filter((name) => name.endsWith(".bin")));
+    const write = (name, bytes) => {
+        writeFileSync(join(webAssets, name), bytes);
+        written.add(name);
+        return name;
+    };
+    const hashed = (name, ext, bytes) => write(`${name}-${contentHash(bytes)}.${ext}`, bytes);
+
+    // the fonts are copied next to the styles
+    const { css, page } = stylesAndPage(inputs, (path) => {
+        const bytes = readFileSync(join(root, "node_modules", path));
+        return hashed(basename(path, ".woff2"), "woff2", bytes);
+    });
+    const styleFile = hashed("style", "css", css);
+
+    let scriptFile;
+    for (const file of outputs) {
+        const name = basename(file.path);
+        if (name !== "game.js") write(name, file.contents);
+        else scriptFile = hashed("game", "js", process.env.NOMINIFY ? file.text : await minifyScript(file.text));
+    }
+
+    // files of earlier builds go; the models stay, writeModelFiles wrote them for this one
+    for (const name of readdirSync(webAssets)) if (!written.has(name)) rmSync(join(webAssets, name));
+    const assets = [...written].sort().map((name) => "assets/" + name);
+    writeFileSync(join(webDir, "sw.js"), serviceWorker(assets));
+
+    const html = page
+        .replace("<!-- build:style -->", () => `<link rel="stylesheet" href="assets/${styleFile}">`)
+        .replace(
+            "<!-- build:script -->",
+            () => `<script src="assets/${scriptFile}"></script><script>if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js"))</script>`,
+        );
+    writeFileSync(join(webDir, "index.html"), html);
+    const total = assets.reduce((sum, path) => sum + readFileSync(join(webDir, path)).length, Buffer.byteLength(html));
+    console.log(`web build: ${assets.length + 2} files, ${(total / 1024).toFixed(0)} KB, in ${webDir}`);
+}
+
+/**
+ * The web build's service worker. Files in assets/ never change under one name, so it serves
+ * them from its cache and fetches only the ones it lacks. Every other file of the page (the
+ * page, the worker itself) comes from the network, or from the cache when offline. Once a new
+ * build's worker takes over, it drops the cached files the new build no longer lists and adds
+ * the ones it lacks.
+ */
+function serviceWorker(assets) {
+    return `// generated by build.mjs --web
+const ASSETS = ${JSON.stringify(assets)};
+const CACHE = "wyrm-hunt-assets";
+const PAGES = "wyrm-hunt-pages";
+
+self.addEventListener("install", () => self.skipWaiting());
+
+self.addEventListener("activate", (event) => {
+    event.waitUntil((async () => {
+        const keep = new Set(ASSETS.map((path) => new URL(path, self.registration.scope).href));
+        const cache = await caches.open(CACHE);
+        for (const request of await cache.keys()) if (!keep.has(request.url)) await cache.delete(request);
+        await self.clients.claim();
+        // on a first visit the page fetched its files before this worker ran: they are still in
+        // the browser's HTTP cache, so "force-cache" stores them here without downloading again
+        for (const url of keep) {
+            if (await cache.match(url)) continue;
+            const response = await fetch(url, { cache: "force-cache" }).catch(() => null);
+            if (response && response.ok) await cache.put(url, response);
+        }
+    })());
+});
+
+self.addEventListener("fetch", (event) => {
+    const request = event.request;
+    if (request.method !== "GET" || !request.url.startsWith(self.registration.scope)) return;
+    const path = request.url.slice(self.registration.scope.length);
+    event.respondWith(path.startsWith("assets/") ? cacheFirst(request) : networkFirst(request));
+});
+
+async function cacheFirst(request) {
+    const cache = await caches.open(CACHE);
+    const hit = await cache.match(request);
+    if (hit) return hit;
+    const response = await fetch(request);
+    if (response.ok) await cache.put(request, response.clone());
+    return response;
+}
+
+async function networkFirst(request) {
+    const cache = await caches.open(PAGES);
+    try {
+        const response = await fetch(request);
+        if (response.ok) await cache.put(request, response.clone());
+        return response;
+    } catch (error) {
+        const hit = await cache.match(request, { ignoreSearch: true });
+        if (hit) return hit;
+        throw error;
+    }
+}
+`;
 }
 
 /** Minifies the bundle with swc, which compresses a few per cent smaller than esbuild's minifier. */
