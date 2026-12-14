@@ -60,30 +60,35 @@ export const cardArtMethods = {
             root.rotation.y = yaw;
             return root;
         };
-        const dragon = (jaw, flap) => {
+        /** The dragon at `t` seconds into its baked clip `clip`, so the cards show the stance and poses of the game. */
+        const dragon = (clip, t) => {
             const o = cloneSkinned(this.dragon.model);
             o.position.set(0, 0, 0);
             o.rotation.set(0, 0, 0);
-            o.traverse((b) => {
-                if (b.name === "Jaw001") b.rotateX(jaw);
-                if (b.name === "ArmL") b.rotateZ(flap);
-                if (b.name === "ArmR") b.rotateZ(-flap);
-            });
+            const mixer = new THREE.AnimationMixer(o);
+            mixer.clipAction(this.dragon.actions[clip].getClip()).play();
+            mixer.setTime(t);
             return o;
         };
-        /** A cone of flame from the mouth at `from`, forward (+Z) and down towards the ground. */
+        /** A cone of flame from the mouth at `from`, forward (+Z) and down towards the ground: white-hot at the mouth, redder and wider further out. */
         const flames = (from) => {
-            const pts = [];
-            for (let i = 0; i < 110; i++) {
-                const t = Math.random();
-                pts.push(from.x + (Math.random() - 0.5) * t * 0.9, from.y - t * from.y * 0.75 + (Math.random() - 0.5) * t * 0.4, from.z + 0.1 + t * 1.7);
+            const points = [];
+            const colours = [];
+            const colour = new THREE.Color();
+            for (let i = 0; i < 260; i++) {
+                const t = Math.sqrt(Math.random());
+                points.push(from.x + (Math.random() - 0.5) * t * 0.8, from.y - t * from.y * 0.8 + (Math.random() - 0.5) * t * 0.35, from.z + 0.05 + t * 1.8);
+                colour.setRGB(1, 1 - 0.55 * t, 0.75 - 0.7 * Math.min(1, t * 1.6));
+                colours.push(colour.r, colour.g, colour.b);
             }
             const geo = new THREE.BufferGeometry();
-            geo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
-            return new THREE.Points(geo, new THREE.PointsMaterial({ map: fireTexture(), size: 0.5, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+            geo.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
+            geo.setAttribute("color", new THREE.Float32BufferAttribute(colours, 3));
+            const material = new THREE.PointsMaterial({ map: fireTexture(), size: 0.75, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+            return new THREE.Points(geo, material);
         };
         const breathing = () => {
-            const d = dragon(0.7, 0.15);
+            const d = dragon("breathe", 0.7);
             d.updateMatrixWorld(true);
             const bones = { Head001: d.getObjectByName("Head001"), Jaw002: d.getObjectByName("Jaw002") };
             return [d, flames(mouthTip(bones))];
@@ -101,13 +106,13 @@ export const cardArtMethods = {
         // high above the ground. The dwarves' poses follow the original cards: an axe raised
         // overhead, a crossbow aimed, a dwarf crouched behind his shield.
         const shots = {
-            side0: [() => [dragon(0.45, 0.1)], [0.55, 0.25, 1]],
+            side0: [() => [dragon("roar", 0.9)], [0.55, 0.25, 1]],
             side1: [() => [dwarf(0, DWARF_IDLE[0], 0.2, -1.5, 0.25), dwarf(1, "Idle", 0.5, 0, 0), dwarf(2, "Idle", 0.7, 1.5, -0.25)], [0.15, 0.15, 1]],
-            move: [() => [dragon(0, 0)], [1, 0.35, 0.3]],
-            flight: [() => [dragon(0.25, 0.45)], [0.45, -0.05, 1], { air: true }],
-            bite: [() => [dragon(0.85, 0.2)], [1, 0.25, 0.8]],
-            fire: [breathing, [1, 0.3, 0.25]],
-            guard: [() => [dragon(0, 0.5)], [0.35, 0.2, 1]],
+            move: [() => [dragon("land", 0.3)], [1, 0.3, 0.6]],
+            flight: [() => [dragon("fly", 0.1)], [0.45, -0.05, 1], { air: true }],
+            bite: [() => [dragon("bite", 0.38)], [0.8, 0.15, 1], { close: true }],
+            fire: [breathing, [1, 0.25, 0.7]],
+            guard: [() => [dragon("guard", 0.6)], [0.35, 0.2, 1]],
             step: [() => [dwarf(0, "Walking_A", 0.3)], [0.6, 0.25, 1]],
             march: [() => [dwarf(1, "Walking_A", 0.1, -1.4), dwarf(0, "Walking_A", 0.5, 0), dwarf(2, "Walking_A", 0.8, 1.4)], [0.5, 0.2, 1]],
             strike: [() => [dwarf(1, "1H_Melee_Attack_Chop", 0.28)], [0.6, -0.05, 1]],
@@ -122,7 +127,7 @@ export const cardArtMethods = {
         const sideW = Math.min(1200, Math.max(480, Math.ceil(window.innerWidth * dpr * (portrait ? 1 : 0.5))));
         try {
             for (const [kind, [build, dir, extra]] of Object.entries(shots)) {
-                yield [kind, this.bakeShot(r, scene, cam, m, kind, { build, dir, air: !!(extra && extra.air) }, sideW)];
+                yield [kind, this.bakeShot(r, scene, cam, m, kind, { build, dir, ...extra }, sideW)];
             }
         } finally {
             r.dispose();
@@ -135,7 +140,7 @@ export const cardArtMethods = {
      * Card pictures are framed on that outline, so wings, heads and weapons stay in the
      * picture; `air` keeps the ground far below.
      */
-    bakeShot(r, scene, cam, m, kind, { build, dir, air }, sideW) {
+    bakeShot(r, scene, cam, m, kind, { build, dir, air = false, close = false }, sideW) {
         const side = kind.startsWith("side");
         // cards show the picture a little wider than tall (from about 1.1:1 in the hand to 1.35:1 enlarged)
         const w = side ? sideW : 480;
@@ -159,7 +164,8 @@ export const cardArtMethods = {
         cam.position.copy(centre).addScaledVector(new THREE.Vector3(...dir).normalize(), dist);
         cam.lookAt(centre);
         cam.updateProjectionMatrix();
-        if (!side) fitToOutline(r, scene, cam, centre, w, h);
+        if (close) closeOnMouth(group, cam);
+        else if (!side) fitToOutline(r, scene, cam, centre, w, h);
         // first the figures alone, to outline them; then the backdrop behind them
         r.render(scene, cam);
         const figures = document.createElement("canvas");
@@ -223,6 +229,21 @@ export const cardArtMethods = {
         return group;
     },
 };
+
+/** Frames the head and jaws of the dragon in `group` from the camera's current side, for a close-up. */
+function closeOnMouth(group, cam) {
+    const head = group.getObjectByName("Head001");
+    const jaw = group.getObjectByName("Jaw002");
+    const mouth = mouthTip({ Head001: head, Jaw002: jaw });
+    const neck = group.getObjectByName("Spine009").getWorldPosition(new THREE.Vector3());
+    // centred a little behind the mouth, so the whole head and the top of the neck show
+    const centre = mouth.clone().lerp(neck, 0.2);
+    const back = cam.position.clone().sub(centre).normalize();
+    const span = mouth.distanceTo(neck) * 2.5;
+    cam.position.copy(centre).addScaledVector(back, span / 2 / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)));
+    cam.lookAt(centre);
+    cam.updateMatrixWorld(true);
+}
 
 /**
  * Frames the figures on their rendered outline: pans so the outline sits in the middle and
