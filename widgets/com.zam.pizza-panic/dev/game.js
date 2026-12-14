@@ -1636,7 +1636,6 @@
                           screenHead: "#7fb0ff",
                           boardLine: "#334055",
                           bezel: "#0c0e14",
-                          chalkBoard: "#1d2420",
                           chalk: "#cfd6c8",
                           undo: "#4a3a4f",
                           undoEdge: "#21172a",
@@ -1678,7 +1677,6 @@
                           screenHead: "#2f6fb4",
                           boardLine: "#d3d9e2",
                           bezel: "#3a414d",
-                          chalkBoard: "#2f3b35",
                           chalk: "#e8efe6",
                           undo: "#fff3dc",
                           undoEdge: "#b9a68a",
@@ -2178,25 +2176,6 @@
                     ctx.fill();
                 }
                 ctx.globalAlpha = 1;
-                // a menu chalkboard above the trays
-                setShadow(3, 2, 0.25);
-                ctx.fillStyle = T.woodLine;
-                rr(400, 136, 176, 36, 4);
-                ctx.fill();
-                clearShadow();
-                ctx.fillStyle = T.chalkBoard;
-                rr(404, 140, 168, 28, 3);
-                ctx.fill();
-                ctx.strokeStyle = "rgba(232,239,230,0.35)";
-                ctx.lineWidth = 2;
-                ctx.beginPath();
-                ctx.moveTo(414, 160);
-                ctx.bezierCurveTo(440, 156, 460, 164, 484, 158);
-                ctx.bezierCurveTo(500, 154, 520, 162, 540, 158);
-                ctx.stroke();
-                ctx.fillStyle = "rgba(232,239,230,0.45)";
-                ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
-                ctx.fillText("MENU", 414, 153);
                 // backsplash: a band of tiles behind the counter
                 ctx.fillStyle = T.tile;
                 ctx.fillRect(ext.l, tileTop, ext.r - ext.l, COUNTER_Y - tileTop);
