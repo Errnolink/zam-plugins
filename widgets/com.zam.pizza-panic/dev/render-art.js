@@ -31,7 +31,8 @@
         ctx.fillStyle = T.belt;
         ctx.fillRect(0, beltPx, canvas.width, canvas.height - beltPx);
         ctx.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * view.ox, dpr * view.oy);
-        const ext = { l: -view.ox / sc, r: W + view.ox / sc, t: -view.oy / sc, b: (ch - view.oy) / sc };
+        // noUndo: the card shows the kitchen, not the controls
+        const ext = { l: -view.ox / sc, r: W + view.ox / sc, t: -view.oy / sc, b: (ch - view.oy) / sc, noUndo: true };
         drawKitchen(T, ext);
         drawBelt(T, ext, 0, false);
         // dough, a hot pizza with mushrooms and olives, a tomato pizza with pepperoni

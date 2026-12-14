@@ -2268,7 +2268,10 @@
                 // topping bins on the counter
                 drawBin(CHEESE_BIN_X, -1, T);
                 for (let t = 0; t < TOPPINGS.length; t++) drawBin(TRAY_X0 + t * (BIN_W + BIN_GAP), t, T);
-                // undo: a raised key with a curved arrow and a label
+                if (!ext.noUndo) drawUndo(T);
+            }
+            /** Undo: a raised key with a curved arrow and a label. */
+            function drawUndo(T) {
                 setShadow(3, 2, 0.25);
                 ctx.fillStyle = T.undoEdge;
                 rr(UNDO_X, ACT_Y + 3, UNDO_W, ACT_H - 3, 8);
@@ -2279,6 +2282,10 @@
                 clearShadow();
                 const acx = UNDO_X + UNDO_W / 2;
                 const acy = ACT_Y + 16;
+                // the arrow curls back to the left, like every undo arrow
+                ctx.save();
+                ctx.translate(acx * 2, 0);
+                ctx.scale(-1, 1);
                 ctx.strokeStyle = T.ink;
                 ctx.lineWidth = 2.2;
                 ctx.lineCap = "round";
@@ -2300,6 +2307,7 @@
                 ctx.lineTo(ex - nx * 3.2, ey - ny * 3.2);
                 ctx.closePath();
                 ctx.fill();
+                ctx.restore();
                 ctx.fillStyle = T.ink;
                 ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
                 ctx.textAlign = "center";
