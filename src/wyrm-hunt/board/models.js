@@ -615,3 +615,102 @@ export function puffTextureOf() {
     puffTexture = new THREE.CanvasTexture(c);
     return puffTexture;
 }
+
+/**
+ * A thrown rope net, draped over a figure: a dome of diamond meshes over the body that
+ * spreads into a skirt on the ground, held down by stone weights round its rim. Units are
+ * the dragon's (about 1.7 long and 1.9 high to its wing tips when crouched); the group's
+ * origin is on the ground.
+ */
+export function buildNet() {
+    const RINGS = 8; // knot rings from the crown out to the rim
+    const KNOTS = 18; // knots per ring
+    const CROWN = 0.1; // radius of the innermost ring
+    const RIM = 1.3; // radius where the net meets the ground
+    const HEIGHT = 1.45; // height of the crown above the ground, over the head and folded wings
+    const ROPE = 0.011;
+
+    // where a knot lies: on a dome over the body, longer from head to tail, with a little give
+    const random = seededRandom(7);
+    const knotAt = (ring, k) => {
+        const r = CROWN + ((RIM - CROWN) * ring) / RINGS;
+        const angle = ((k + (ring % 2) * 0.5) / KNOTS) * Math.PI * 2;
+        const t = r / RIM;
+        // the net hugs the back, then falls off the flanks to the ground
+        const sag = 0.9 + 0.1 * Math.sin(angle * 3 + 0.7);
+        const y = 0.02 + HEIGHT * Math.pow(Math.cos((t * Math.PI) / 2), 0.9) * sag;
+        const jitter = () => (random() - 0.5) * 0.05;
+        return new THREE.Vector3(Math.cos(angle) * r * 0.85 + jitter(), y + jitter() * 0.5, Math.sin(angle) * r * 1.1 + jitter());
+    };
+    const knots = [];
+    for (let ring = 0; ring <= RINGS; ring++) {
+        knots.push([]);
+        for (let k = 0; k < KNOTS; k++) knots[ring].push(knotAt(ring, k));
+    }
+
+    // diamond meshes: each knot ties to the two nearest knots of the next ring
+    const ropes = [];
+    for (let ring = 0; ring < RINGS; ring++) {
+        for (let k = 0; k < KNOTS; k++) {
+            const shift = ring % 2; // odd rings sit half a mesh round
+            ropes.push([knots[ring][k], knots[ring + 1][(k - 1 + shift + KNOTS) % KNOTS]]);
+            ropes.push([knots[ring][k], knots[ring + 1][(k + shift) % KNOTS]]);
+        }
+    }
+    // the crown: the inner knots tied round in a ring
+    for (let k = 0; k < KNOTS; k++) ropes.push([knots[0][k], knots[0][(k + 1) % KNOTS]]);
+
+    // each rope sags a little between its knots: drawn as two pieces meeting below the middle
+    const pieces = [];
+    for (const [a, b] of ropes) {
+        const mid = a.clone().lerp(b, 0.5);
+        mid.y -= a.distanceTo(b) * 0.08;
+        pieces.push([a, mid], [mid, b]);
+    }
+
+    const rope = new THREE.MeshStandardMaterial({ color: "#c2a46c", roughness: 1 });
+    const net = new THREE.Group();
+    net.add(instancedRopes(pieces, ROPE, rope));
+    net.add(instancedBalls(knots.flat(), ROPE * 1.7, rope));
+    // the weights on the ground round the rim
+    const stone = new THREE.MeshStandardMaterial({ color: "#5d5850", roughness: 0.9 });
+    const rim = knots[RINGS].filter((_, k) => k % 2 === 0).map((p) => new THREE.Vector3(p.x, 0.035, p.z));
+    net.add(instancedBalls(rim, 0.045, stone));
+    return net;
+}
+
+/** One cylinder per [from, to] pair, as a single instanced mesh. */
+function instancedRopes(pieces, radius, material) {
+    const mesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(radius, radius, 1, 5, 1, true), material, pieces.length);
+    const up = new THREE.Vector3(0, 1, 0);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const s = new THREE.Vector3();
+    pieces.forEach(([a, b], i) => {
+        const dir = b.clone().sub(a);
+        q.setFromUnitVectors(up, dir.clone().normalize());
+        s.set(1, dir.length(), 1);
+        m.compose(a.clone().lerp(b, 0.5), q, s);
+        mesh.setMatrixAt(i, m);
+    });
+    mesh.computeBoundingSphere();
+    return mesh;
+}
+
+/** One small sphere per point, as a single instanced mesh. */
+function instancedBalls(points, radius, material) {
+    const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(radius, 1), material, points.length);
+    const m = new THREE.Matrix4();
+    points.forEach((p, i) => mesh.setMatrixAt(i, m.makeTranslation(p.x, p.y, p.z)));
+    mesh.computeBoundingSphere();
+    return mesh;
+}
+
+/** A small repeatable random generator, so the net looks the same every time. */
+function seededRandom(seed) {
+    let s = seed;
+    return () => {
+        s = (s * 16807) % 2147483647;
+        return s / 2147483647;
+    };
+}

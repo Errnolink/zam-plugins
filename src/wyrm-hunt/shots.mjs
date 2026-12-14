@@ -33,6 +33,8 @@ const SCENES = {
     "phone-notice": { device: PHONE, side: DWARVES, hand: DWARF_HAND, pending: { attacker: DRAGON, defender: DWARVES, k: "fire", by: [], hits: [{ target: 0, dmg: 2 }], alloc: [] }, tapHit: true, tapCard: "rally 1", show: "page" },
     // at 2x, the software renderer captures a frame from before the notice appeared
     notice: { device: { ...DESKTOP, deviceScaleFactor: 1 }, side: DRAGON, hand: DRAGON_HAND, tapCard: "guard", show: "page" },
+    // the dragon under the Netter's net, seen close
+    netted: { device: DESKTOP, side: DRAGON, hand: DRAGON_HAND, netted: true, zoom: true, show: "page" },
     "phone-dwarf": { device: PHONE, side: DWARVES, hand: DWARF_HAND, show: "page" },
     "phone-menu": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, menu: true, show: "page" },
     "phone-choice": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, pick: "bite 2/move 2", show: "page" },
@@ -76,6 +78,13 @@ async function shoot(browser, name, scene) {
         // the notice fades after two seconds, sooner than a slow software render can capture it;
         // it is shown at rest
         await page.evaluate(() => document.querySelectorAll(".notice").forEach((el) => el.getAnimations().forEach((a) => a.cancel())));
+    }
+    if (scene.zoom) {
+        // wheel in on the middle of the board, where the dragon stands
+        const size = page.viewportSize();
+        await page.mouse.move(size.width / 2, size.height * 0.42);
+        for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -300);
+        await page.waitForTimeout(1500);
     }
     if (scene.hold) {
         const spec = cardIds(scene.hand)[scene.hand.indexOf(scene.hold)];

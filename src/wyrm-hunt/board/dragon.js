@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { turnAngle, yawTowards, smooth, hexCentre } from "./geometry.js";
 import { fireReactions } from "./fire.js";
-import { DWARF_IDLE, buildDragon, miniBase, mouthTip, DWARF_HEIGHT } from "./models.js";
+import { DWARF_IDLE, buildDragon, buildNet, miniBase, mouthTip, DWARF_HEIGHT } from "./models.js";
 import { bakeClip } from "../anim/bake.js";
 import { BITE_CONTACT, BITE_FROM_REAR, BITE_RELEASE, CLIP_START_AFTER, DRAGON_CLIPS, FALL_IMPACT, FALL_TIME } from "../anim/dragon-clips.js";
 import { dragonStates } from "../anim/dragon-states.js";
@@ -81,27 +81,9 @@ export const dragonMethods = {
         figure.visible = false;
     },
 
-    /** A rope net draped over a figure: an uneven dome with sagging, jittered knots. */
+    /** The Netter's rope net, draped over the dragon; hidden until it is thrown. */
     makeNet() {
-        const geo = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-        const pos = geo.attributes.position;
-        const v = new THREE.Vector3();
-        for (let i = 0; i < pos.count; i++) {
-            v.fromBufferAttribute(pos, i);
-            // sag between the high points, and shift every knot a little
-            const sag = 0.82 + 0.18 * Math.sin(Math.atan2(v.z, v.x) * 3 + 0.7);
-            const jitter = () => (Math.random() - 0.5) * 0.09;
-            pos.setXYZ(i, v.x * (1 + jitter()) + jitter(), v.y * sag + jitter(), v.z * (1 + jitter()) + jitter());
-        }
-        const net = new THREE.LineSegments(
-            new THREE.WireframeGeometry(geo),
-            new THREE.LineBasicMaterial({ color: "#cdb27a" }),
-        );
-        // longer from head to tail, and further back, so it covers the folded wings
-        net.geometry.translate(0, 0, -0.5);
-        net.scale.set(1.25, 1.15, 1.6);
-        net.rotation.z = 0.08;
-        net.position.y = 0.06;
+        const net = buildNet();
         net.visible = false;
         net.name = "net";
         return net;

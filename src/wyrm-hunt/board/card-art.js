@@ -96,9 +96,10 @@ export const cardArtMethods = {
         const net = () => {
             const n = this.makeNet();
             n.visible = true;
-            n.scale.setScalar(0.45);
-            n.position.set(0.55, 0.9, 0.6);
-            n.rotation.set(0.6, 0, -0.5);
+            // flying open beside the Netter, its mesh turned towards the viewer
+            n.scale.setScalar(0.5);
+            n.position.set(1.3, 1.0, 0.2);
+            n.rotation.set(1.15, 0, -0.35);
             return n;
         };
 
