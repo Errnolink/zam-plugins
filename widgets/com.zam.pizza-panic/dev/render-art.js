@@ -90,8 +90,8 @@
         ctx.fillRect(x0, BELT_Y - 34, span, 4);
         ctx.fillStyle = T.woodLine;
         ctx.fillRect(x0, BELT_Y - 9, span, 3);
-        drawPizza(o.px, o.py, o.pr, 0, 1, o.counts, T, 100);
-        drawBottle(o.bx, o.by, 0, o.brot, T.metal);
+        // one pizza, centred in the square
+        drawPizza(x0 + span / 2, y0 + span / 2, o.pr, 0, 1, o.counts, T, 100);
         ctx.restore();
         return canvas.toDataURL("image/png");
     };
@@ -121,5 +121,5 @@
         }),
         "invite-card.webp",
     );
-    save(run(icon, { N: 256, x0: 200, y0: 150, span: 260, px: 344, py: 314, pr: 84, counts: [3, 0, 0, 2], bx: 262, by: 218, brot: -0.55 }), "icon.png");
+    save(run(icon, { N: 256, x0: 200, y0: 150, span: 260, pr: 92, counts: [3, 0, 0, 2] }), "icon.png");
 })();
