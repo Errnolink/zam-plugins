@@ -285,14 +285,15 @@
             if (i) titleEl.append(h("i", "or"));
             titleEl.append(KIND[k].name);
         });
-        const text = h("span.text");
+        const text = h("span.text" + (opts.length === 1 ? ".single" : ""), h("span.type", types));
         opts.forEach(([k, n], i) => {
             if (i) text.append(h("span.or", "or"));
             text.append(
                 h(
                     "span.opt" + (lost.includes(i) ? ".lost" : ""),
-                    h("span.wax." + (side === "dragon" ? "crimson" : "woad"), icon(k)),
-                    h("span.name", KIND[k].name, n ? h("span.num", " " + n) : null),
+                    h("span.wax" + (side === "dwarves" ? ".woad" : ""), icon(k)),
+                    h("span.name", KIND[k].name),
+                    n ? h("span.val.num", n) : null,
                     h("span.rule", { html: KIND[k].rule(n) }),
                 ),
             );
@@ -301,10 +302,7 @@
             "button.card." + side + (size ? "." + size : "") + (state ? "." + state : ""),
             { type: "button", title },
             h("span.stock", { "data-torn": "card", "data-seed": seed || (seedCounter += 13) }),
-            h("span.art", h("img", { src: `art/${opts[0][0]}.jpg`, alt: "" })),
-            titleEl,
-            h("span.type", types),
-            text,
+            h("span.face", h("span.art", h("img", { src: `art/${opts[0][0]}.jpg`, alt: "" })), titleEl, text),
             h("span.orb.cost" + (free ? ".free" : ""), free ? "0" : "1"),
         );
         el.addEventListener("mouseenter", () => Sound.play("rustle"));
@@ -343,7 +341,7 @@
             c.style.setProperty("--x", `${d * spread}px`);
             c.style.setProperty("--y", `${Math.abs(d) * Math.abs(d) * sag}px`);
             c.style.setProperty("--r", `${d * tilt}deg`);
-            c.style.zIndex = String(i + 1);
+            c.style.setProperty("--z", String(i + 1));
         });
     }
 
@@ -376,20 +374,29 @@
         return h("div.ribbon", h("div.status" + (kind ? "." + kind : ""), status), hint ? h("div.hint", hint) : null);
     }
 
-    function fuse(count, total = 38) {
+    const DWARF_DECK = 38;
+
+    /**
+     * The hunt timer: a paper strip in a dark groove, burning down from the right. A tick marks
+     * every five cards; the dragon's seal waits at the burnt-out end.
+     */
+    function fuse(count, total = DWARF_DECK) {
         const el = h(
-            "div.fuse" + (count <= 8 ? ".low" : ""),
+            "div.fuse",
             { title: "Dwarf cards left in deck and hand. When they run out, the dragon wins." },
-            h("span.label", "Dwarf cards"),
-            h(
-                "span.track",
-                h("span.wax.end", icon("dragon")),
-                h("span.strip", { "--left": count / total, "--ticks": count }),
-                h("span.sparks"),
-            ),
-            h("span.paper.flat.count", h("span.num", count)),
+            h("span.wax.end", icon("dragon")),
+            h("span.groove", { "--step": `${(500 / total).toFixed(3)}%` }, h("span.strip"), h("span.ticks"), h("span.flame"), h("span.sparks")),
+            h("span.paper.flat.count", { "data-torn": "lr", "data-amp": 2 }, h("span.num"), h("small", "dwarf cards")),
         );
+        setFuse(el, count, total);
         return el;
+    }
+
+    function setFuse(el, count, total = DWARF_DECK) {
+        el.style.setProperty("--left", String(count / total));
+        el.classList.toggle("low", count <= 8);
+        el.classList.toggle("out", count === 0);
+        el.querySelector(".count .num").textContent = count;
     }
 
     const WOUND_ROWS = [
@@ -522,15 +529,14 @@
         return el;
     }
 
-    /** One hit of an incoming attack: who is hit, by what, for how much. */
+    /** One hit of an incoming attack, on dark stock: who is hit, by what, for how much. */
     function hit({ face, faceCls, name, by, byLetter, dmg, blocked, blockIcon = "shield" }) {
         const el = h(
-            "button.paper.hit" + (blocked ? ".blocked" : ""),
+            "button.paper.dark.hit" + (blocked ? ".blocked" : ""),
             { type: "button", "data-torn": "tb", "data-amp": 3 },
-            h("span.wax.face." + faceCls, face.length === 1 ? h("b", face) : icon(face)),
             h("span.name", name),
-            h("span.by", icon(by), byLetter ? h("b", byLetter) : null),
-            h("span.wax.blood.dmg", h("b", "−" + dmg)),
+            h("span.portrait", h("span.wax.face" + (faceCls ? "." + faceCls : ""), face.length === 1 ? h("b", face) : icon(face)), h("span.wax.blood.dmg", h("b", "−" + dmg))),
+            h("span.by", icon(by), KIND[by].name, byLetter ? h("b", " · " + byLetter) : null),
             h("span.stamp", icon(blockIcon), "Blocked"),
         );
         el.addEventListener("click", () => {
@@ -748,16 +754,11 @@
     }
 
     function fuseDemo() {
-        const wrap = h("div", { style: { display: "flex", flexDirection: "column", gap: "10px", alignItems: "center" } });
-        let f = fuse(24);
-        const slider = h("input", { type: "range", min: 0, max: 38, value: 24, style: { width: "300px" } });
+        const wrap = h("div", { style: { display: "flex", flexDirection: "column", gap: "14px", alignItems: "center" } });
+        const f = fuse(24);
+        const slider = h("input", { type: "range", min: 0, max: DWARF_DECK, value: 24, style: { width: "300px", accentColor: "var(--gilt)" } });
         slider.addEventListener("input", () => {
-            const n = Number(slider.value);
-            const strip = f.querySelector(".strip");
-            strip.style.setProperty("--left", n / 38);
-            strip.style.setProperty("--ticks", Math.max(n, 1));
-            f.querySelector(".count .num").textContent = n;
-            f.classList.toggle("low", n <= 8);
+            setFuse(f, Number(slider.value));
             sparks(f);
             Sound.play("crackle");
         });
@@ -765,18 +766,14 @@
         return wrap;
     }
 
+    /** A few embers fly off the burning end. */
     function sparks(f) {
-        const track = f.querySelector(".track");
-        const strip = f.querySelector(".strip");
-        const box = h("span");
-        const x = strip.offsetLeft + strip.offsetWidth;
+        const flame = f.querySelector(".flame");
         for (let i = 0; i < 6; i++) {
-            const s = h("span.spark", { "--dx": `${(Math.random() - 0.3) * 30}px`, "--dy": `${-10 - Math.random() * 22}px`, style: { left: `${x}px`, top: "10px" } });
+            const s = h("span.spark", { "--dx": `${(Math.random() - 0.5) * 30}px`, "--dy": `${-12 - Math.random() * 24}px`, style: { left: flame.style.left || getComputedStyle(flame).left, top: "4px" } });
             f.querySelector(".sparks").append(s);
             setTimeout(() => s.remove(), 900);
         }
-        void box;
-        void track;
     }
 
     /** Hover sounds, tap to pick, tap again to put down, as in the game. */
@@ -845,7 +842,7 @@
             );
         },
         game() {
-            const handEl = hand(DRAGON_HAND(), { spread: 120 });
+            const handEl = hand(DRAGON_HAND(), { spread: 146, tilt: 4, sag: 7 });
             handEl.querySelectorAll(".card")[0].classList.add("sel");
             wireHand(handEl);
             return h(
@@ -860,7 +857,6 @@
                 h("div.g-orb", orbsBig(2, 2)),
                 h("div.g-tray", h("div.opt-pick", optSlip("dragon", ["bite", 2]), optSlip("dragon", ["move", 2]))),
                 at(h("div", h("span.hex-hint", "Bite")), { left: "802px", top: "330px" }),
-                at(boardTag("11", "crimson", icon("dragon")), { left: "694px", top: "268px" }),
                 h("div.g-hand", handEl),
                 h("div.g-handcount", h("span.paper.flat.hand-count", "Hand ", h("span.num", "5/6"))),
                 h("div.g-deck", deck("dragon", 24)),
@@ -884,9 +880,7 @@
                     h("div.hits", hit({ face: "A", faceCls: "archer", name: "Archer", by: "fire", dmg: 2 }), hit({ face: "N", faceCls: "netter", name: "Netter", by: "fire", dmg: 2, blocked: true })),
                     h("div.buttons", btn("Cancel"), btn("Block 1", ".primary", "shield"), btn("Take the hits", ".danger")),
                 ),
-                at(h("span.wax.blood.threat", h("b", "−2")), { left: "560px", top: "330px" }),
-                at(h("span.wax.woad.threat", icon("shield")), { left: "880px", top: "400px" }),
-                h("div.g-hand", hand(cards, { spread: 120 })),
+                h("div.g-hand", hand(cards, { spread: 146, tilt: 4, sag: 7 })),
                 h("div.g-deck", deck("dwarves", 3)),
                 h("div.g-fury", btn("Fury", "", "fury", "+1")),
             );
@@ -943,10 +937,10 @@
         },
         phone() {
             const cards = DRAGON_HAND().map((c) => {
-                c.style.setProperty("--cw", "96px");
+                c.classList.add("xs");
                 return c;
             });
-            const handEl = hand(cards, { spread: 58, tilt: 7, sag: 6 });
+            const handEl = hand(cards, { spread: 62, tilt: 5, sag: 4 });
             handEl.style.height = "200px";
             wireHand(handEl);
             return h(
@@ -970,13 +964,9 @@
                 : [h("span.wax.archer", h("b", "A")), h("span.wax.warden", h("b", "W")), h("span.wax.netter", h("b", "N"))];
         const el = h(
             "button.side-card." + side + (chosen ? ".chosen" : ""),
-            { type: "button" },
-            h("span.stock", { "data-torn": "card", "data-seed": side === "dragon" ? 41 : 77 }),
-            h("span.art", h("img", { src: `art/${side === "dragon" ? "side0" : "side1"}.jpg`, alt: "" })),
-            h("span.name", name),
-            h("span.blurb", blurb),
-            h("span.roster", roster),
-            h("span.wax.gilt.chosen-seal", "Chosen"),
+            { type: "button", role: "radio", "aria-checked": String(chosen) },
+            h("img", { src: `art/${side === "dragon" ? "side0" : "side1"}.jpg`, alt: "" }),
+            h("span.text", h("span.name", name), h("span.blurb", blurb), h("span.roster", roster)),
         );
         el.addEventListener("mouseenter", () => Sound.play("rustle"));
         return el;
