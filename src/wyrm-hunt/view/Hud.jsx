@@ -1,6 +1,6 @@
 // The game screen's standing pieces: the top bar, the status ribbon, the hunt timer, the two
 // ledgers, the log and the action orbs.
-import { createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
 import { ZamWidget } from "../widget-api.js";
 import { AREAS, DWARVES, SIDE_DWARVES, WOUNDS, actorOf, canFury, cardIds, totalWounds } from "../rules.js";
 import { sound } from "../audio.js";
@@ -15,7 +15,7 @@ import { CAP_REDACT, me, view } from "../ui/state.js";
 import { PICKING, picks, turnState } from "../ui/turn.js";
 import { choosingArea, hintOf, incomingWounds, statusOf } from "./model.js";
 import { Icon, MusicToggle, Orb, SoundToggle, Token, Wax, torn } from "./parts.jsx";
-import { costHovered, flashed, toggleRules, watch } from "./store.js";
+import { costHovered, toggleRules, watch } from "./store.js";
 
 /** The open game, read again on every redraw. */
 const game = () => {
@@ -97,28 +97,19 @@ export function TopBar() {
     );
 }
 
-/** What is happening and what to do: the status, and a hint under it. A warning shakes it. */
+/** What is happening and what to do: the status, and a hint under it. */
 export function Ribbon() {
     const model = createMemo(
         () => {
             const g = game();
-            const warning = flashed();
-            const [text, kind] = warning ? [warning.text, "warn"] : statusOf(g);
-            return { text, kind, hint: warning ? "" : hintOf(g), warning };
+            const [text, kind] = statusOf(g);
+            return { text, kind, hint: hintOf(g) };
         },
         undefined,
         { equals: false },
     );
-    let el;
-    // a new warning restarts the shake
-    createEffect(() => {
-        if (!flashed()) return;
-        el.classList.remove("flash");
-        void el.offsetWidth;
-        el.classList.add("flash");
-    });
     return (
-        <div class="ribbon" ref={el} aria-live="polite">
+        <div class="ribbon" aria-live="polite">
             <div class={"status" + (model().kind ? " " + model().kind : "")}>{model().text}</div>
             <Show when={model().hint}>
                 <div class="hint">{model().hint}</div>
@@ -148,11 +139,13 @@ export function HuntTimer() {
             <div
                 class={"fuse" + (left() <= 8 ? " low" : "")}
                 title="Dwarf cards left in deck and hand. When they run out, the dragon wins."
-                style={{ "--left": String(left() / DWARF_DECK_SIZE), "--step": (100 / DWARF_DECK_SIZE).toFixed(4) + "%" }}
+                style={{ "--left": String(left() / DWARF_DECK_SIZE) }}
             >
                 <Wax class="end" icon="dragon" />
                 <span class="groove">
-                    <span class="cards" />
+                    <span class="track">
+                        <span class="fill" />
+                    </span>
                 </span>
                 <span class="paper flat count" ref={torn("lr", 2, 9)}>
                     <span class="num">{left()}</span>

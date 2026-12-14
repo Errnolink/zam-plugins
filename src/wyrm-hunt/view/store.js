@@ -21,18 +21,27 @@ export function refreshView() {
     setTick((n) => n + 1);
 }
 
-/* ---- a warning in place of the status line for a few seconds ------------------------------ */
+/* ---- a warning above the tray for a few seconds ------------------------------------------- */
 
 const [flashed, setFlashed] = createSignal(null);
 let flashTimer = 0;
 export { flashed };
 
-/** Shows `text` in place of the status line for a few seconds, e.g. "That move is not legal." */
+/**
+ * Shows `text` above the tray for a few seconds, e.g. "That move is not legal." The notice
+ * ends itself when its fade-out finishes; the timer only clears a warning no tray showed.
+ */
 export function flash(text) {
     clearTimeout(flashTimer);
-    // a new object each time, so the ribbon shakes again for a repeated warning
-    setFlashed({ text });
-    flashTimer = setTimeout(() => setFlashed(null), 2600);
+    // a new object each time, so a repeated warning plays its entrance again
+    const warning = { text };
+    setFlashed(warning);
+    flashTimer = setTimeout(() => endFlash(warning), 8000);
+}
+
+/** Clears `warning`, unless a newer one has replaced it. */
+export function endFlash(warning) {
+    if (flashed() === warning) setFlashed(null);
 }
 
 /* ---- the lobby ------------------------------------------------------------------------------ */

@@ -37,7 +37,8 @@ const LOG = ["Computer played Step 1 / Shield (Step 1)", "Computer played Crossb
  * "hand" (the cards), "card" (the picked card and its options), "page" (the whole screen)
  * or "art" (every baked card picture). `pick` picks that card; `hover` hovers its first option;
  * `pending` is an attack waiting for the player's answer, and `tapHit` blocks its first hit;
- * `menu` opens the phone's three-dot menu.
+ * `menu` opens the phone's three-dot menu; `tapCard` taps that card last, e.g. to show why it
+ * cannot be played.
  */
 const SCENES = {
     table: { device: DESKTOP, side: DRAGON, hand: DRAGON_HAND, show: "page" },
@@ -48,6 +49,9 @@ const SCENES = {
     "dwarf-choice": { device: DESKTOP, side: DWARVES, hand: DWARF_HAND, pick: "strike 1/step 1", show: "card" },
     // the dragon breathes fire on the Archer; the dwarves may block with a Shield card
     "phone-block": { device: PHONE, side: DWARVES, hand: DWARF_HAND, pending: { attacker: DRAGON, defender: DWARVES, k: "fire", by: [], hits: [{ target: 0, dmg: 2 }], alloc: [] }, tapHit: true, show: "page" },
+    "phone-notice": { device: PHONE, side: DWARVES, hand: DWARF_HAND, pending: { attacker: DRAGON, defender: DWARVES, k: "fire", by: [], hits: [{ target: 0, dmg: 2 }], alloc: [] }, tapHit: true, tapCard: "rally 1", show: "page" },
+    // at 2x, the software renderer captures a frame from before the notice appeared
+    notice: { device: { ...DESKTOP, deviceScaleFactor: 1 }, side: DRAGON, hand: DRAGON_HAND, tapCard: "guard", show: "page" },
     "phone-menu": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, menu: true, show: "page" },
     "phone-choice": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, pick: "bite 2/move 2", show: "page" },
     art: { device: DESKTOP, side: DRAGON, hand: DRAGON_HAND, show: "art" },
@@ -131,7 +135,6 @@ async function shoot(browser, name, scene) {
         await page.click(`.hand .card[data-id="${spec}"]`);
         await page.waitForTimeout(600);
     }
-    if (process.env.PROBE) console.log(await page.evaluate(process.env.PROBE));
     if (scene.menu) {
         await page.click(".tools .more");
         await page.waitForTimeout(300);
@@ -140,6 +143,15 @@ async function shoot(browser, name, scene) {
         await page.click(".hit");
         await page.waitForTimeout(600);
     }
+    if (scene.tapCard) {
+        const spec = cardIds(scene.hand)[scene.hand.indexOf(scene.tapCard)];
+        // a click event, since on the phone the card may be scrolled out of the wheel
+        await page.$eval(`.hand .card[data-id="${spec}"]`, (el) => el.click());
+        await page.waitForTimeout(500);
+        // the notice fades after two seconds, sooner than a slow software render can capture it;
+        // it is shown at rest
+        await page.evaluate(() => document.querySelectorAll(".notice").forEach((el) => el.getAnimations().forEach((a) => a.cancel())));
+    }
     if (scene.hover) {
         await page.hover(".card .choice");
         await page.waitForTimeout(400);
@@ -147,6 +159,7 @@ async function shoot(browser, name, scene) {
     // the mouse rests off the cards unless a scene hovers something
     else await page.mouse.move(5, 5);
 
+    if (process.env.PROBE) console.log(await page.evaluate(process.env.PROBE));
     const file = join(out, name + ".png");
     if (scene.show === "art") await saveArt(page, name);
     else await page.screenshot({ path: file, clip: await clipFor(page, scene.show) });

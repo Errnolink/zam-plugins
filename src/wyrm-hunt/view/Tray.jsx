@@ -12,7 +12,7 @@ import { curGame, refresh } from "../ui/screens.js";
 import { me } from "../ui/state.js";
 import { PICKING, picks, turnState } from "../ui/turn.js";
 import { Icon, Orb, Wax, torn } from "./parts.jsx";
-import { chosenSide, ending, watch } from "./store.js";
+import { chosenSide, endFlash, ending, flashed, watch } from "./store.js";
 
 const DWARF_SEAL = ["archer", "warden", "netter"];
 const DWARF_LETTER = ["A", "W", "N"];
@@ -59,6 +59,7 @@ export function Tray() {
     const model = createMemo(trayModel, undefined, { equals: false });
     return (
         <div class="tray" classList={{ choosing: !!model().choosing }}>
+            <Notice />
             <Switch>
                 <Match when={model().state === "hands"}>
                     <div class="buttons">
@@ -139,6 +140,22 @@ export function Tray() {
                 </div>
             </Show>
         </div>
+    );
+}
+
+/**
+ * A warning, such as why a greyed-out card cannot be played, just above the tray where the
+ * player is looking. Each new warning replaces the last one and plays its entrance again.
+ */
+function Notice() {
+    return (
+        <Show when={flashed()} keyed>
+            {(warning) => (
+                <div class="notice" role="alert" onAnimationEnd={(e) => e.animationName === "notice-out" && endFlash(warning)}>
+                    {warning.text}
+                </div>
+            )}
+        </Show>
     );
 }
 
