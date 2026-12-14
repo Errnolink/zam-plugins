@@ -17,6 +17,7 @@ Zam runs a widget as one self-contained HTML file. This folder is the game's sou
 | `pnpm anim:wyrm-hunt sheet <clip> [views]` | Renders a contact sheet of a dragon clip to `_artifacts/anim/` (views: `side`, `front`, `head`, `top`; `FRAMES=n SIZE=px` set the grid). |
 | `pnpm anim:wyrm-hunt check <clip>` | Lists the clip's faults, worst first: clipping, sinking below the base, sliding feet and jerky joints. |
 | `pnpm shots:wyrm-hunt [scene ...]` | Screenshots the built widget in fixed situations (the hands, a card's two options, the phone layout, every card picture) to `_artifacts/shots/`. Every run gives the same game. |
+| `pnpm handperf:wyrm-hunt [case ...]` | Plays fixed bursts of erratic swipes, hovers and taps on the built widget's hand, with the CPU slowed to about a phone's speed, and reports frame times and the main-thread tasks that took longer than a frame. Options are in the script's header. |
 
 To try the widget outside Zam, serve the repo (for example `python3 -m http.server` in the repo root) and open `widgets/com.zam.wyrm-hunt/widget.html?theme=dark`. Room games need Zam, but **Practice** works anywhere.
 

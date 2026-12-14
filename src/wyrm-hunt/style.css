@@ -1686,7 +1686,13 @@ button.lrow.pick:hover {
     transform-origin: 50% 100%;
     pointer-events: auto;
     touch-action: none;
-    transition: scale 0.2s var(--ease-paper);
+    /* the layout sets each card's place; the card glides there */
+    transition:
+        transform 0.35s var(--ease-paper),
+        scale 0.2s var(--ease-paper),
+        opacity 0.25s;
+    /* each card is its own compositor layer: moving, turning or fading it repaints nothing */
+    will-change: transform, scale, opacity;
 }
 /* the hovered or picked card grows; `scale` applies before the layout's transform */
 .hand .card.raised {
@@ -1699,8 +1705,9 @@ button.lrow.pick:hover {
         scale 0.2s var(--ease-paper),
         opacity 0.3s;
 }
+/* while a finger turns the wheel, the cards follow it directly */
 .hand.turning .card {
-    transition: none;
+    transition: scale 0.2s var(--ease-paper);
 }
 .hand .empty {
     position: absolute;

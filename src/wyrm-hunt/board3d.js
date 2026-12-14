@@ -641,19 +641,17 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
             D.nextFly = false;
             D.pos = to;
             D.hex = view.dragon.pos.slice();
-            D.label.hidden = false;
-            D.label.textContent = String(view.dragon.left);
-            D.label.title = view.dragon.left + " wounds until the dragon falls";
             if (view.dragon.left <= 0 && !D.fall) D.fall = first ? FALL_TIME : 0.001;
             if (view.dragon.left > 0) D.fall = 0;
-        } else D.label.hidden = true;
-        if (view.dragon) this.showThreats(D.label, threats.filter((t) => t.target === -1));
+            this.fillLabel(D.label, { text: String(view.dragon.left), title: view.dragon.left + " wounds until the dragon falls", threats: threats.filter((t) => t.target === -1) });
+        }
+        setHidden(D.label, !view.dragon);
 
         view.dwarves.forEach((v, i) => {
             const d = this.dwarves[i];
             d.figure.visible = !!v.pos;
             // a dead dwarf lies without his name and health over him
-            d.label.hidden = !v.pos || !v.alive;
+            setHidden(d.label, !v.pos || !v.alive);
             this.showPreview(i, v.pos && v.preview);
             if (!v.pos) {
                 d.pos = null;
@@ -667,15 +665,8 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
                 this.playDwarf(i, "Walking_A", { loop: true });
             }
             d.pos = to;
-            d.label.innerHTML = "";
-            const name = document.createElement("b");
-            name.textContent = this.options.dwarves[i].letter;
-            const hp = document.createElement("span");
-            hp.textContent = String(v.hp);
-            d.label.append(name, hp);
-            d.label.title =
-                this.options.dwarves[i].name + ": " + v.hp + " health";
-            this.showThreats(d.label, threats.filter((t) => t.target === i));
+            const info = this.options.dwarves[i];
+            this.fillLabel(d.label, { letter: info.letter, text: String(v.hp), title: info.name + ": " + v.hp + " health", threats: threats.filter((t) => t.target === i) });
             if (!v.alive && !d.dead) {
                 d.dead = true;
                 if (first) {
@@ -706,14 +697,31 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         }
     }
 
-    /** Adds a damage chip per incoming hit to a figure's label: red, or struck through once blocked. */
-    showThreats(label, hits) {
-        for (const h of hits) {
+    /**
+     * Writes a figure's label: the dwarf's letter, the health or wounds left, and a damage chip
+     * per incoming hit (red, or struck through once blocked). The board updates on every hover,
+     * so a label is only rewritten when its content changes: each rewrite restyles the page.
+     */
+    fillLabel(label, { letter, text, title, threats }) {
+        const key = JSON.stringify([letter, text, title, threats]);
+        if (label.dataset.key === key) return;
+        label.dataset.key = key;
+        label.replaceChildren();
+        if (letter) {
+            const name = document.createElement("b");
+            name.textContent = letter;
+            label.append(name);
+        }
+        const value = document.createElement("span");
+        value.textContent = text;
+        label.append(value);
+        for (const h of threats) {
             const chip = document.createElement("span");
             chip.className = "threat" + (h.blocked ? " blocked" : "");
             chip.textContent = "-" + h.dmg;
-            label.appendChild(chip);
+            label.append(chip);
         }
+        label.title = title;
     }
 
     /** Animates the effects of a move. `winner` is the side that just won, if any. */
@@ -998,9 +1006,14 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
             this.hint = { el, at: null };
         }
         this.hint.at = at ? hexCentre(at[0], at[1]) : null;
-        this.hint.el.hidden = !at;
-        if (at) this.hint.el.textContent = text;
+        setHidden(this.hint.el, !at);
+        if (at && this.hint.el.textContent !== text) this.hint.el.textContent = text;
     }
+}
+
+/** Shows or hides an element, touching the DOM only when that changes. */
+function setHidden(el, hidden) {
+    if (el.hidden !== hidden) el.hidden = hidden;
 }
 
 // The Board methods are split by topic into the board/ modules and copied onto the class.

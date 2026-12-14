@@ -1,6 +1,6 @@
 // Small pieces the screens share: icons, wax seals, action orbs, round tokens, the music and
 // sound switches, avatars, and the torn edges of paper.
-import { createSignal } from "solid-js";
+import { createMemo, createSignal } from "solid-js";
 import { Sfx } from "../sfx.js";
 import { musicEnabled, setMusicEnabled } from "../audio.js";
 import { ICONS } from "../icons.js";
@@ -13,7 +13,9 @@ const SOUND_ICON =
 
 /** An icon from icons.js, drawn in the current colour. */
 export function Icon(props) {
-    return <span class={"icon" + (props.class ? " " + props.class : "")} aria-hidden="true" innerHTML={ICONS[props.name] || ""} />;
+    // the memo skips equal markup: setting innerHTML again would rebuild and restyle the svg
+    const svg = createMemo(() => ICONS[props.name] || "");
+    return <span class={"icon" + (props.class ? " " + props.class : "")} aria-hidden="true" innerHTML={svg()} />;
 }
 
 /** A wax seal holding an icon or a letter. `kind` picks its colour: "", "woad", "gilt", "blood", a dwarf... */

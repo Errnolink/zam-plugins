@@ -11,7 +11,7 @@ import { seatOf } from "../ui/room.js";
 import { curGame } from "../ui/screens.js";
 import { me, ui } from "../ui/state.js";
 import { PICKING, picks, turnState } from "../ui/turn.js";
-import { layoutHand, setupWheelSwipe } from "./handLayout.js";
+import { handMeasured, layoutHand, measureHand, setupWheelSwipe } from "./handLayout.js";
 import { Icon, Orb, Wax, cardEdge } from "./parts.jsx";
 import { showCost, watch } from "./store.js";
 
@@ -54,12 +54,17 @@ export function Hand() {
     // after every redraw the cards move to their new places
     createEffect(() => {
         model();
-        void hand.offsetWidth; // new cards start at the deck before they move
+        // reading the sizes lays the page out, which places newly drawn cards at the deck, so
+        // they move from there. Without new cards, the widths read before still hold
+        if (!handMeasured() || hand.querySelector(":scope > .card.arriving")) measureHand(hand);
         layoutHand(hand, ui.handHover);
     });
     onMount(() => {
         onCleanup(setupWheelSwipe(hand));
-        const relayout = () => layoutHand(hand, ui.handHover);
+        const relayout = () => {
+            measureHand(hand);
+            layoutHand(hand, ui.handHover);
+        };
         window.addEventListener("resize", relayout);
         onCleanup(() => window.removeEventListener("resize", relayout));
     });
