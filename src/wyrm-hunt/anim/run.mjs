@@ -52,7 +52,7 @@ async function bundle() {
 }
 
 /** The newest Chromium that Playwright has installed (any revision works for this page). */
-function chromiumPath() {
+export function chromiumPath() {
     // Playwright installs its browsers in PLAYWRIGHT_BROWSERS_PATH when that is set
     const base = process.env.PLAYWRIGHT_BROWSERS_PATH || join(homedir(), ".cache", "ms-playwright");
     const dirs = readdirSync(base).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => Number(b.split("-")[1]) - Number(a.split("-")[1]));

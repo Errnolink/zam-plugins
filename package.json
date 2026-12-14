@@ -14,6 +14,7 @@
     "sync-api": "node scripts/sync-zam-api.mjs",
     "build:wyrm-hunt": "node src/wyrm-hunt/build.mjs",
     "anim:wyrm-hunt": "node src/wyrm-hunt/anim/run.mjs",
+    "shots:wyrm-hunt": "node src/wyrm-hunt/shots.mjs",
     "sounds:wyrm-hunt": "node src/wyrm-hunt/sounds/encode.mjs"
   },
   "devDependencies": {
