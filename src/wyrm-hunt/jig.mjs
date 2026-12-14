@@ -99,7 +99,7 @@ export async function serveWidget() {
 
 /**
  * Opens a page on the scene's device, starts a practice game as the scene's side and stages
- * it (see stage); a scene with `lobby` stays in the lobby. Returns the page and its browser context.
+ * it (see stage); a scene with `lobby` stays in the lobby, one with `fresh` shows the game as it starts. Returns the page and its browser context.
  */
 export async function openScene(browser, url, scene, name = "page") {
     const context = await browser.newContext(scene.device);
@@ -114,6 +114,11 @@ export async function openScene(browser, url, scene, name = "page") {
     if (scene.side === DWARVES) await page.click("text=The Dwarves", { force: true });
     await page.click("text=Practice", { force: true });
     await page.waitForFunction(() => window.wyrm.curGame() && window.wyrm.curGame().state);
+    // a fresh scene shows the game as it starts, before the hands are kept
+    if (scene.fresh) {
+        await page.waitForTimeout(2500);
+        return { context, page };
+    }
     await page.evaluate(stage, { side: scene.side, hand: cardIds(scene.hand), pieces: PIECES, log: LOG, pending: scene.pending });
     // the pieces glide to their places and the cards fly in from the deck
     await page.waitForTimeout(2500);

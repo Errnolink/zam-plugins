@@ -2477,15 +2477,25 @@ button.lrow.pick:hover {
         bottom: calc(var(--cw) * 1.4 + 40px);
         max-width: calc(100vw - 150px);
     }
-    /* while a card shows its options, its Cancel button waits at the right edge, above the
-       deck, so it does not cover the middle of the board */
-    .game .tray.choosing {
+    /* while a card shows its options, or the dwarves are being placed, the buttons wait at
+       the right edge above the deck, so they do not cover the middle of the board */
+    .game .tray.choosing,
+    .game .tray.placing {
         left: auto;
         right: 10px;
         bottom: calc(var(--cw) * 2.5 + 32px);
         translate: none;
+        align-items: flex-end;
     }
-    .tray.choosing .notice {
+    .game .tray.placing {
+        bottom: calc(var(--cw) * 1.4 + 126px);
+    }
+    .tray.placing .buttons {
+        flex-direction: column;
+        align-items: flex-end;
+    }
+    .tray.choosing .notice,
+    .tray.placing .notice {
         left: auto;
         right: 0;
         translate: none;

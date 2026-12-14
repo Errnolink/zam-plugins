@@ -18,7 +18,7 @@ const out = join(root, "_artifacts", "shots");
  * "hand" (the cards), "card" (the picked card and its options), "page" (the whole screen)
  * or "art" (every baked card picture). `pick` picks that card; `hover` hovers its first option;
  * `pending` is an attack waiting for the player's answer, and `tapHit` blocks its first hit;
- * `menu` opens the phone's three-dot menu; `tapCard` taps that card last, e.g. to show why it
+ * `menu` opens the phone's three-dot menu; `rules` opens the rules; `tapCard` taps that card last, e.g. to show why it
  * cannot be played.
  */
 const SCENES = {
@@ -35,6 +35,10 @@ const SCENES = {
     notice: { device: { ...DESKTOP, deviceScaleFactor: 1 }, side: DRAGON, hand: DRAGON_HAND, tapCard: "guard", show: "page" },
     "phone-menu": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, menu: true, show: "page" },
     "phone-choice": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, pick: "bite 2/move 2", show: "page" },
+    start: { device: DESKTOP, side: DWARVES, fresh: true, show: "page" },
+    "phone-start": { device: PHONE, side: DWARVES, fresh: true, show: "page" },
+    rules: { device: DESKTOP, side: DRAGON, hand: DRAGON_HAND, rules: true, show: "page" },
+    "phone-rules": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, rules: true, show: "page" },
     lobby: { device: DESKTOP, lobby: true, show: "page" },
     "phone-lobby": { device: PHONE, lobby: true, show: "page" },
     art: { device: DESKTOP, side: DRAGON, hand: DRAGON_HAND, show: "art" },
@@ -55,6 +59,10 @@ async function shoot(browser, name, scene) {
     if (scene.tapHit) {
         await page.click(".hit");
         await page.waitForTimeout(600);
+    }
+    if (scene.rules) {
+        await page.evaluate(() => document.querySelector('[title="Rules"]').click());
+        await page.waitForTimeout(800);
     }
     if (scene.tapCard) {
         const spec = cardIds(scene.hand)[scene.hand.indexOf(scene.tapCard)];
