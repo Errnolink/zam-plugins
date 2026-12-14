@@ -280,11 +280,7 @@
     function card(side, opts, { size, state, lost = [], seed, title } = {}) {
         const free = opts.every(([k]) => BLOCKS.includes(k));
         const types = [...new Set(opts.map(([k]) => KIND[k].type))].join(" · ");
-        const titleEl = h("span.title");
-        opts.forEach(([k], i) => {
-            if (i) titleEl.append(h("i", "or"));
-            titleEl.append(KIND[k].name);
-        });
+        const name = opts.map(([k]) => KIND[k].name).join(" or ");
         const text = h("span.text" + (opts.length === 1 ? ".single" : ""), h("span.type", types));
         opts.forEach(([k, n], i) => {
             if (i) text.append(h("span.or", "or"));
@@ -300,10 +296,10 @@
         });
         const el = h(
             "button.card." + side + (size ? "." + size : "") + (state ? "." + state : ""),
-            { type: "button", title },
+            { type: "button", title: title || name, "aria-label": name },
             h("span.stock", { "data-torn": "card", "data-seed": seed || (seedCounter += 13) }),
-            h("span.face", h("span.art", h("img", { src: `art/${opts[0][0]}.jpg`, alt: "" })), titleEl, text),
-            h("span.orb.cost" + (free ? ".free" : ""), free ? "0" : "1"),
+            h("span.face", h("span.art", h("img", { src: `art/${opts[0][0]}.jpg`, alt: "" })), text),
+            h("span.orb.cost" + (free ? ".free" : ""), { title: free ? "Free: costs no action" : "Costs one action" }),
         );
         el.addEventListener("mouseenter", () => Sound.play("rustle"));
         return el;
@@ -326,7 +322,7 @@
             cardBack(side, 5),
             cardBack(side, 9),
             h("span.paper.flat.count-tag", { "data-torn": "lr", "data-amp": 2 }, h("span.num", count)),
-            h("span.paper.flat.gain", h("span.orb", "1"), "Draw ", h("span.num", "+2")),
+            h("span.paper.flat.gain", h("span.orb"), "Draw 2"),
         );
         el.addEventListener("mouseenter", () => Sound.play("rustle"));
         return el;
@@ -351,14 +347,14 @@
         return el;
     }
 
-    function orbsBig(left, of, { theirs, label = "Actions" } = {}) {
-        return h(
-            "div.actions-orb" + (theirs ? ".theirs" : "") + (left === 0 ? ".spent" : ""),
-            { title: "Actions left this turn" },
-            h("span.ring"),
-            h("span.orb" + (left && !theirs ? ".pulse" : ""), h("span", left), h("small", "/" + of)),
-            h("span.paper.flat.label", label),
-        );
+    /**
+     * The actions left this turn: one ember orb per action, spent ones dark. Two sit side by side;
+     * a third (from Fury) sits on top of them.
+     */
+    function actionOrbs(left, of, { theirs } = {}) {
+        const orbs = [];
+        for (let i = 0; i < of; i++) orbs.push(h("span.orb" + (i < of - left ? ".spent" : theirs ? "" : ".pulse")));
+        return h("div.paper.flat.actions" + (of === 3 ? ".three" : "") + (theirs ? ".theirs" : ""), { title: theirs ? "The other side's actions this turn" : "Your actions left this turn" }, orbs);
     }
 
     function playerTag(side, who, cards, active) {
@@ -377,16 +373,16 @@
     const DWARF_DECK = 38;
 
     /**
-     * The hunt timer: a paper strip in a dark groove, burning down from the right. A tick marks
-     * every five cards; the dragon's seal waits at the burnt-out end.
+     * The hunt timer: the dwarves' cards seen edge-on, lying in a groove. One stripe is one card;
+     * the stack shrinks towards the dragon's seal, and when it is gone the dragon wins.
      */
     function fuse(count, total = DWARF_DECK) {
         const el = h(
             "div.fuse",
-            { title: "Dwarf cards left in deck and hand. When they run out, the dragon wins." },
+            { title: "Dwarf cards left in deck and hand. When they run out, the dragon wins.", "--step": `${(100 / total).toFixed(4)}%` },
             h("span.wax.end", icon("dragon")),
-            h("span.groove", { "--step": `${(500 / total).toFixed(3)}%` }, h("span.strip"), h("span.ticks"), h("span.flame"), h("span.sparks")),
-            h("span.paper.flat.count", { "data-torn": "lr", "data-amp": 2 }, h("span.num"), h("small", "dwarf cards")),
+            h("span.groove", h("span.cards")),
+            h("span.paper.flat.count", { "data-torn": "lr", "data-amp": 2 }, h("span.num"), icon("deck")),
         );
         setFuse(el, count, total);
         return el;
@@ -423,9 +419,8 @@
                 icon(k === "armor" ? "armor" : k),
                 h("span.name", name),
                 slots,
-                h("span.of.num", `${wounds[i]}/${cap}`),
             );
-            if (canPick) row.addEventListener("click", () => stampWound(row, i));
+            if (canPick) row.addEventListener("click", () => stampWound(row));
             return row;
         });
         const el = h(
@@ -435,25 +430,22 @@
                 "div.ledger-head",
                 h("span.wax", icon("dragon")),
                 h("h3.ledger-title", "Dragon"),
-                h("span.tally", h("span.num", { style: { fontSize: "24px", color: "var(--crimson-deep)" } }, left), h("small", "wounds to slay")),
+                h("span.tally", { title: "Wounds left to slay the dragon" }, h("span.num", left), icon("drop")),
             ),
             h("div.ruled"),
             rows,
-            netted ? h("div.lrow.netted", icon("net"), h("span.name", "Netted"), h("span", { style: { fontSize: "13px" } }, "can't move or fly"), h("span")) : null,
+            netted ? h("div.lrow.netted", { title: "Netted: the dragon can't move or fly" }, icon("net"), h("span.name", "Netted"), h("span.slots", icon("move"), icon("flight"))) : null,
         );
         return el;
     }
 
-    function stampWound(row, i) {
+    function stampWound(row) {
         const free = row.querySelector(".slot:not(.wound)");
         if (!free) return;
         free.classList.remove("ghost");
         free.classList.add("wound", "new");
         Sound.play("seal");
-        const of = row.querySelector(".of");
-        const [n, cap] = of.textContent.split("/").map(Number);
-        of.textContent = `${n + 1}/${cap}`;
-        if (n + 1 >= cap) {
+        if (!row.querySelector(".slot:not(.wound)")) {
             row.classList.remove("pick");
             row.classList.add("lost");
         }
@@ -465,27 +457,23 @@
         ["netter", "Netter", "N", 4, "var(--netter)"],
     ];
 
+    /** The dwarves' roll: each dwarf has one drop space per health; wounds fill them with blood. */
     function dwarfRoll({ hp = [5, 6, 4], ghost = [0, 0, 0], fury = "ready" } = {}) {
-        const rows = DWARVES.map(([k, name, letter, max, colour], i) => {
-            const pips = h("span.slots");
-            for (let s = 0; s < max; s++) {
-                const cls = s >= hp[i] ? ".gone" : "";
-                const pip = h("span.pip" + cls, { "--pip": colour });
-                if (s < hp[i] && s >= hp[i] - ghost[i]) pip.style.animation = "ghost 1.1s ease-in-out infinite";
-                pips.append(pip);
-            }
+        const rows = DWARVES.map(([k, name, letter, max], i) => {
+            const wounds = max - hp[i];
+            const slots = h("span.slots");
+            for (let s = 0; s < max; s++) slots.append(h("span.slot" + (s < wounds ? ".wound" : s < wounds + ghost[i] ? ".ghost" : "")));
             return h(
                 "div.lrow" + (hp[i] === 0 ? ".down" : ""),
                 h("span.wax." + k, h("b", letter)),
                 h("span.name", name, i === 1 && fury ? h("span", " ", h("span.fury-chip" + (fury === "used" ? ".used" : ""), icon("fury"), "Fury")) : null),
-                pips,
-                h("span.of.num", `${hp[i]}/${max}`),
+                slots,
             );
         });
         return h(
             "aside.paper.ledger",
             { "data-torn": "b", "data-amp": 4 },
-            h("div.ledger-head", h("span.wax.woad", icon("dwarf")), h("h3.ledger-title", "Dwarves"), h("span.tally", h("span.num", { style: { fontSize: "24px", color: "var(--woad-deep)" } }, hp.reduce((a, b) => a + b, 0)), h("small", "health left"))),
+            h("div.ledger-head", h("span.wax.woad", icon("dwarf")), h("h3.ledger-title", "Dwarves"), h("span.tally.woad", { title: "Health left" }, h("span.num", hp.reduce((a, b) => a + b, 0)), icon("drop"))),
             h("div.ruled"),
             rows,
         );
@@ -505,14 +493,12 @@
         return b;
     }
 
+    /** A button; `cost` is how many action orbs it spends, or "gain" for one it adds (Fury). */
     function btn(label, cls = "", iconName, cost) {
-        const b = h(
-            "button.btn" + cls,
-            { type: "button" },
-            cost ? h("span.orb", cost) : null,
-            iconName ? icon(iconName) : null,
-            label,
-        );
+        const orbs = [];
+        if (cost === "gain") orbs.push(h("span.orb.plus"));
+        else for (let i = 0; i < (cost || 0); i++) orbs.push(h("span.orb"));
+        const b = h("button.btn" + cls, { type: "button" }, orbs, iconName ? icon(iconName) : null, label);
         b.addEventListener("click", () => Sound.play("click"));
         return b;
     }
@@ -573,7 +559,8 @@
             spec(btn("Play", ".primary"), "Primary: gold leaf. One per screen."),
             spec(btn("Cancel"), "Default: a tab of card stock."),
             spec(btn("Resign", ".danger", "resign"), "Danger: red wax. Resign, delete."),
-            spec(btn("Break free", ".primary", "breakfree", "2"), "With a cost: ember orbs in front."),
+            spec(btn("Break free", ".primary", "breakfree", 2), "With a cost: one ember orb per action."),
+            spec(btn("Block", ".block", "shield"), "Block: blue, like the Blocked stamp."),
             spec(h("span", btn("Play again", ".big.primary")), "Big: ending and lobby."),
             spec(btn("Join this game", ".small"), "Small: lists and secondary rows."),
             spec(Object.assign(btn("Play", ".primary"), { disabled: true }), "Disabled: greyed, flat."),
@@ -646,7 +633,7 @@
             spec(ribbon("Mara to move.", "Hands are only shown to their players."), "Their turn"),
             spec(flashable(), "A warning shakes the ribbon (tap it)"),
         ],
-        "hud-fuse": () => [spec(fuseDemo(), "Drag the slider: the strip burns down; under 9 it flares"), spec(fuse(6), "Low: the seal throbs")],
+        "hud-fuse": () => [spec(fuseDemo(), "Drag the slider: cards leave the stack; under 9 its edge turns red"), spec(fuse(6), "Low: red edge, the seal throbs")],
         "hud-mats": () => [
             spec(woundLedger({ wounds: [4, 1, 0, 2] }), "Dragon: armour full, Flight and Move wounded"),
             spec(woundLedger({ wounds: [4, 1, 0, 2], ghost: [0, 1, 0, 0], losing: 1, netted: true }), "An attack would cost Flight; netted"),
@@ -655,11 +642,11 @@
             spec(dwarfRoll({ hp: [0, 4, 2], fury: "used" }), "The Archer is down; Fury used"),
         ],
         "hud-orbs": () => [
-            spec(orbsBig(2, 2), "Your actions: 2 of 2"),
-            spec(orbsBig(1, 3), "After Fury: 1 of 3"),
-            spec(orbsBig(0, 2), "Spent"),
-            spec(orbsBig(2, 2, { theirs: true, label: "Theirs" }), "The other side's"),
-            spec(h("div.row.center", { style: { gap: "8px" } }, h("span.orb", "1"), h("span.orb.next", "1"), h("span.orb.spent"), h("span.orb.free", "0")), "Small orbs: cost, about to be spent, spent, free"),
+            spec(actionOrbs(2, 2), "Your two actions"),
+            spec(actionOrbs(1, 2), "One spent"),
+            spec(actionOrbs(2, 3), "Fury: a third orb on top"),
+            spec(actionOrbs(2, 2, { theirs: true }), "The other side's"),
+            spec(h("div.row.center", { style: { gap: "8px" } }, h("span.orb"), h("span.orb.next"), h("span.orb.spent"), h("span.orb.free"), h("span.orb.plus")), "Small orbs: one action, about to be spent, spent, free, gained"),
         ],
         "hud-log": () => [spec(log(["The dragon moved 2.", "Mara played Crossbow 1.", "The dragon blocked with Guard."]), "The last three moves")],
         // ---- prompts
@@ -681,7 +668,7 @@
                     hit({ face: "W", faceCls: "warden", name: "Warden", by: "fire", dmg: 2, blocked: true }),
                     hit({ face: "N", faceCls: "netter", name: "Netter", by: "fire", dmg: 2 }),
                 ),
-                h("div.row.center", { style: { gap: "10px" } }, btn("Cancel"), btn("Block 1", ".primary", "shield"), btn("Take the hits", ".danger")),
+                h("div.row.center", { style: { gap: "10px" } }, btn("Cancel"), btn("Block", ".block", "shield"), btn("Take the hits", ".danger")),
             ),
         ],
         "prompt-board": () => [
@@ -694,18 +681,9 @@
             spec(h("span.hex-hint", "Pick up"), "A hint over a hex"),
         ],
         "prompt-splash": () => {
-            const strip = h("div.paper.burnt.splash", { "data-torn": "tblr", "data-amp": 6 }, "Your turn");
-            const lane = h("div.splash-lane", strip);
-            const go = (mine) => {
-                strip.textContent = mine ? "Your turn" : "The dwarves' turn";
-                strip.classList.toggle("theirs", !mine);
-                strip.classList.remove("go");
-                void strip.offsetWidth;
-                strip.classList.add("go");
-                Sound.play("swipe");
-                setTimeout(() => Sound.play("swipe"), 1300);
-            };
-            const buttons = h("div.row.center", { style: { justifyContent: "center", gap: "10px", marginTop: "10px" } }, withClick(btn("Play: your turn", ".small"), () => go(true)), withClick(btn("Play: their turn", ".small"), () => go(false)));
+            const band = turnBand();
+            const lane = h("div.splash-lane", band.el);
+            const buttons = h("div.row.center", { style: { justifyContent: "center", gap: "10px", marginTop: "10px" } }, withClick(btn("Play: your turn", ".small"), () => band.show(true)), withClick(btn("Play: their turn", ".small"), () => band.show(false)));
             return [h("div", { style: { width: "100%" } }, lane, buttons)];
         },
         "prompt-discard": () => {
@@ -722,6 +700,24 @@
             return [h("div", { style: { width: "100%", display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" } }, ribbon("Your hand is over six: discard down to six.", "Tap 1 card to throw away.", "warn"), btn("Discard 1/1", ".primary"), el)];
         },
     };
+
+    /**
+     * Whose turn it is: a dark band across the whole board with the words in the middle. It opens
+     * from a thin line, holds, and fades; only opacity and transform animate.
+     */
+    function turnBand() {
+        const text = h("span.text");
+        const el = h("div.turn-band", h("span.bar"), text);
+        const show = (mine) => {
+            text.textContent = mine ? "Your turn" : "The dwarves' turn";
+            el.classList.toggle("mine", mine);
+            el.classList.remove("go");
+            void el.offsetWidth;
+            el.classList.add("go");
+            Sound.play("swipe");
+        };
+        return { el, show };
+    }
 
     function withClick(el, fn) {
         el.addEventListener("click", fn);
@@ -759,21 +755,10 @@
         const slider = h("input", { type: "range", min: 0, max: DWARF_DECK, value: 24, style: { width: "300px", accentColor: "var(--gilt)" } });
         slider.addEventListener("input", () => {
             setFuse(f, Number(slider.value));
-            sparks(f);
-            Sound.play("crackle");
+            Sound.play("tick");
         });
         wrap.append(f, slider);
         return wrap;
-    }
-
-    /** A few embers fly off the burning end. */
-    function sparks(f) {
-        const flame = f.querySelector(".flame");
-        for (let i = 0; i < 6; i++) {
-            const s = h("span.spark", { "--dx": `${(Math.random() - 0.5) * 30}px`, "--dy": `${-12 - Math.random() * 24}px`, style: { left: flame.style.left || getComputedStyle(flame).left, top: "4px" } });
-            f.querySelector(".sparks").append(s);
-            setTimeout(() => s.remove(), 900);
-        }
     }
 
     /** Hover sounds, tap to pick, tap again to put down, as in the game. */
@@ -854,7 +839,7 @@
                 h("div.g-mat", woundLedger({ wounds: [4, 0, 1, 1] })),
                 h("div.g-roll", dwarfRoll({ hp: [4, 6, 3] })),
                 h("div.g-log", log(["The dwarves moved the Warden.", "The Archer shot for 1. Blocked.", "Your move."])),
-                h("div.g-orb", orbsBig(2, 2)),
+                h("div.g-orb", actionOrbs(2, 2)),
                 h("div.g-tray", h("div.opt-pick", optSlip("dragon", ["bite", 2]), optSlip("dragon", ["move", 2]))),
                 at(h("div", h("span.hex-hint", "Bite")), { left: "802px", top: "330px" }),
                 h("div.g-hand", handEl),
@@ -872,17 +857,17 @@
                 h("div.g-fuse", fuse(7)),
                 h("div.g-mat", woundLedger({ wounds: [4, 2, 1, 2], netted: true })),
                 h("div.g-roll", dwarfRoll({ hp: [3, 6, 2], ghost: [2, 0, 2] })),
-                h("div.g-orb", orbsBig(2, 2, { theirs: true, label: "Dragon's" })),
+                h("div.g-orb", actionOrbs(2, 2, { theirs: true })),
                 h(
                     "div.g-tray",
                     { style: { bottom: "290px" } },
                     ribbon("Incoming attack!", "Tap a hit to block it with a Shield.", "warn"),
                     h("div.hits", hit({ face: "A", faceCls: "archer", name: "Archer", by: "fire", dmg: 2 }), hit({ face: "N", faceCls: "netter", name: "Netter", by: "fire", dmg: 2, blocked: true })),
-                    h("div.buttons", btn("Cancel"), btn("Block 1", ".primary", "shield"), btn("Take the hits", ".danger")),
+                    h("div.buttons", btn("Cancel"), btn("Block", ".block", "shield"), btn("Take the hits", ".danger")),
                 ),
                 h("div.g-hand", hand(cards, { spread: 146, tilt: 4, sag: 7 })),
                 h("div.g-deck", deck("dwarves", 3)),
-                h("div.g-fury", btn("Fury", "", "fury", "+1")),
+                h("div.g-fury", btn("Fury", "", "fury", "gain")),
             );
         },
         rules() {
@@ -913,24 +898,11 @@
             );
         },
         ending(won = true) {
-            const embers = h("div.embers");
-            for (let i = 0; i < 40; i++) {
-                const a = Math.random() * Math.PI * 2;
-                const d = 180 + Math.random() * 260;
-                embers.append(h("span.ember", { "--dx": `${Math.cos(a) * d}px`, "--dy": `${Math.sin(a) * d - 120}px`, style: { animationDelay: `${Math.random() * 3}s` } }));
-            }
             return h(
                 "div.stage.ended",
                 h(
                     "div.ending" + (won ? ".won" : ".lost"),
-                    embers,
-                    h(
-                        "div.paper.burnt.high.banner",
-                        { "data-torn": "tblr", "data-amp": 9 },
-                        h("span.wax.seal" + (won ? ".gilt" : ".ink"), icon(won ? "dragon" : "resign")),
-                        h("h2", won ? "Victory" : "Defeat"),
-                        h("div.sub", won ? "The dwarves spent every card; the dragon gets away." : "The dwarves brought the dragon down."),
-                    ),
+                    h("div.band", h("h2", won ? "Victory" : "Defeat"), h("div.sub", won ? "The dwarves spent every card; the dragon gets away." : "The dwarves brought the dragon down.")),
                     h("div.buttons", btn("Play again", ".primary.big"), btn("View board", ".big"), btn("Exit", ".big")),
                 ),
             );
@@ -950,7 +922,7 @@
                 h("div.p-ribbon", ribbon("Your move.", "Tap a card, then a glowing hex.", "mine")),
                 h("div.p-fuse", fuse(29)),
                 h("div.p-mats", woundLedger({ wounds: [4, 0, 1, 1] }), dwarfRoll({ hp: [4, 6, 3] })),
-                h("div.p-orb", orbsBig(2, 2)),
+                h("div.p-orb", actionOrbs(2, 2)),
                 h("div.p-deck", deck("dragon", 24)),
                 h("div.p-hand", handEl),
             );
@@ -976,12 +948,14 @@
         return h("button.entry", { type: "button" }, h("span.wax." + wax, h("b", letter)), h("span.what", what), h("span.tag" + (go ? ".go" : ""), tag));
     }
 
-    /** Scales a 1440×900 (or phone) stage to fit its viewport. */
+    /**
+     * Fits a 1440×900 (or phone) stage into its viewport with CSS zoom: unlike a scale transform,
+     * zoom lays the page out again at the new size, so text and borders stay sharp.
+     */
     function fit(viewport) {
         const stage = viewport.firstElementChild;
         if (!stage) return;
-        const w = stage.offsetWidth;
-        stage.style.transform = `scale(${viewport.clientWidth / w})`;
+        stage.style.zoom = String(viewport.clientWidth / stage.offsetWidth);
     }
 
     function showScreen(name) {
@@ -1013,13 +987,13 @@
                 const to = c.getBoundingClientRect();
                 const dx = from.left - to.left - 20;
                 const dy = from.top - to.top - 20;
+                // one smooth arc from the deck into the hand, slowing as it lands; no overshoot
                 c.animate(
                     [
-                        { transform: `translate(${dx}px, ${dy}px) rotate(25deg) scale(.45)`, opacity: 0.4 },
-                        { transform: `translate(${dx * 0.4}px, ${dy * 0.6 - 60}px) rotate(-8deg) scale(.9)`, opacity: 1, offset: 0.55 },
-                        { transform: getComputedStyle(c).transform },
+                        { transform: `translate(${dx}px, ${dy}px) rotate(12deg) scale(.5)`, opacity: 0.6 },
+                        { transform: getComputedStyle(c).transform, opacity: 1 },
                     ],
-                    { duration: 520, easing: "cubic-bezier(.2,.8,.2,1)" },
+                    { duration: 460, easing: "cubic-bezier(.25,.75,.3,1)" },
                 );
                 Sound.play("glide");
                 if (handEl.children.length > 4) setTimeout(() => (handEl.firstElementChild.remove(), fan(handEl, { spread: 60 })), 600);
@@ -1059,13 +1033,13 @@
             return () => {
                 tear(p);
                 Sound.play("swipe");
+                // a short, slow rise from just below its place, fading in over the whole move
                 p.animate(
                     [
-                        { transform: "translateY(140%) rotate(8deg)", opacity: 0 },
-                        { transform: "translateY(-6%) rotate(-1.5deg)", opacity: 1, offset: 0.7 },
-                        { transform: "translateY(0) rotate(0)" },
+                        { transform: "translateY(28px)", opacity: 0 },
+                        { transform: "translateY(0)", opacity: 1 },
                     ],
-                    { duration: 520, easing: "cubic-bezier(.2,.8,.2,1)" },
+                    { duration: 520, easing: "cubic-bezier(.25,.7,.3,1)" },
                 );
             };
         },
