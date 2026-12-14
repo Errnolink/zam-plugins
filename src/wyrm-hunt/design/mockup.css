@@ -1,0 +1,2563 @@
+/* Wyrm Hunt UI redesign mockup: "the hunter's ledger".
+   Two materials carry every control: paper (sheets, card stock, tags) and the marks made on it
+   (ink, wax, gilt, ember). The page chrome around the mockup uses the same materials. */
+
+@font-face {
+    font-family: "Almendra";
+    font-weight: 400;
+    src: url("fonts/almendra-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+    font-family: "Almendra";
+    font-weight: 700;
+    src: url("fonts/almendra-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+    font-family: "Almendra SC";
+    font-weight: 400;
+    src: url("fonts/almendra-sc-latin-400-normal.woff2") format("woff2");
+}
+
+:root {
+    /* paper, light to dark: highlight, sheet, aged, burnt edge, deep edge */
+    --paper-0: #f7eed9;
+    --paper-1: #ecdcb8;
+    --paper-2: #dcc496;
+    --paper-3: #c2a36c;
+    --paper-4: #8f6f42;
+
+    /* ink on paper */
+    --ink: #2b1d10;
+    --ink-2: #5b4429;
+    --ink-3: #8a7152;
+    --rule: rgba(91, 68, 41, 0.35);
+
+    /* the two sides, matched to the dragon's and dwarves' models */
+    --crimson: #9e2a1e;
+    --crimson-hi: #c8452f;
+    --crimson-deep: #5e1510;
+    --woad: #2f5f80;
+    --woad-hi: #6a9cc0;
+    --woad-deep: #1b3a52;
+
+    /* marks */
+    --gilt: #d6a646;
+    --gilt-hi: #f4d88a;
+    --gilt-deep: #8c6420;
+    --ember: #e0632a;
+    --ember-hi: #ffd27a;
+    --blood: #a8141c;
+    --moss: #5d7d33;
+
+    /* dwarf seals (DWARF_COLOUR in ui/state.js) */
+    --archer: #3f8f5a;
+    --warden: #c9a227;
+    --netter: #3d6fb0;
+
+    --night: #120e0b;
+    --scrim: rgba(18, 12, 8, 0.72);
+
+    /* shadows: paper lies on the board, so a tight contact shadow plus a soft lift */
+    --lift-1: drop-shadow(0 1px 0.5px rgba(40, 22, 8, 0.55)) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.28));
+    --lift-2: drop-shadow(0 1.5px 1px rgba(40, 22, 8, 0.5)) drop-shadow(0 10px 16px rgba(0, 0, 0, 0.35));
+    --lift-3: drop-shadow(0 2px 1px rgba(40, 22, 8, 0.45)) drop-shadow(0 22px 28px rgba(0, 0, 0, 0.45));
+
+    /* motion */
+    --ease-paper: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --ease-settle: cubic-bezier(0.34, 1.4, 0.5, 1);
+
+    /* textures (SVG noise): paper fibres and faint water stains */
+    --fibres: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .32  0 0 0 0 .22  0 0 0 0 .1  0 0 0 .9 -.42'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+    --stains: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><filter id='s'><feTurbulence type='fractalNoise' baseFrequency='.008' numOctaves='4' seed='7' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .33  0 0 0 0 .12  0 0 0 1.6 -.78'/></filter><rect width='100%' height='100%' filter='url(%23s)'/></svg>");
+
+    font-family: "Almendra", Georgia, serif;
+    color: var(--paper-0);
+}
+
+* {
+    box-sizing: border-box;
+}
+html,
+body {
+    margin: 0;
+    background:
+        radial-gradient(120% 80% at 50% 0%, #2a1d13 0%, transparent 60%),
+        var(--night);
+    min-height: 100%;
+}
+button {
+    font: inherit;
+    color: inherit;
+}
+.num {
+    /* Almendra's old-style figures read as letters ("11" looks like "II") */
+    font-family: Georgia, "Times New Roman", serif;
+    font-weight: 700;
+    font-variant-numeric: lining-nums;
+}
+
+.icon {
+    display: inline-block;
+    width: 1.15em;
+    height: 1.15em;
+    flex: none;
+    vertical-align: -0.2em;
+}
+.icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* ==== Page chrome ============================================================================ */
+
+.page-head {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    height: 54px;
+    padding: 0 20px;
+    background: linear-gradient(#1b130d, #140e0a);
+    border-bottom: 1px solid #3a2a1c;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.page-head h1 {
+    margin: 0;
+    font: 400 22px "Almendra SC", serif;
+    color: var(--gilt-hi);
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+}
+.page-head h1 small {
+    color: var(--paper-3);
+    font-size: 15px;
+    margin-left: 6px;
+}
+.tabs {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+}
+.tabs button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 34px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: none;
+    color: var(--paper-2);
+    font-size: 16px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.tabs button b {
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1px solid currentColor;
+    font: 700 11px Georgia, serif;
+}
+.tabs button:hover {
+    color: var(--paper-0);
+    background: rgba(236, 220, 184, 0.06);
+}
+.tabs button[aria-selected="true"] {
+    color: var(--ink);
+    background: linear-gradient(var(--gilt-hi), var(--gilt));
+    border-color: var(--gilt-deep);
+}
+.page-head .spacer {
+    flex: 1;
+}
+.sound-switch {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--paper-2);
+    font-size: 15px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+main {
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 26px 24px 80px;
+}
+.tab-panel[hidden] {
+    display: none;
+}
+.section-title {
+    margin: 34px 0 6px;
+    font: 400 24px "Almendra SC", serif;
+    color: var(--gilt-hi);
+}
+.section-title:first-child {
+    margin-top: 0;
+}
+.lede {
+    max-width: 860px;
+    margin: 0 0 18px;
+    color: var(--paper-2);
+    font-size: 16px;
+    line-height: 1.5;
+}
+.lede b {
+    color: var(--paper-0);
+}
+.row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 22px;
+}
+.row.center {
+    align-items: center;
+}
+.specimen {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+.specimen > .cap {
+    color: var(--paper-3);
+    font-size: 14px;
+    text-align: center;
+    max-width: 220px;
+    line-height: 1.35;
+}
+/* a demo surface: the real board, dimmed a little so the paper reads as lying on it */
+.board-bg {
+    position: relative;
+    padding: 28px;
+    border-radius: 8px;
+    background:
+        linear-gradient(rgba(10, 8, 4, 0.25), rgba(10, 8, 4, 0.25)),
+        url("art/board-game-wide.jpg") center 60% / cover;
+    box-shadow: inset 0 0 0 1px rgba(255, 230, 190, 0.08);
+}
+.board-bg.plain {
+    background: #1d1610;
+}
+
+/* ==== Material: paper ========================================================================= */
+
+/* A sheet of paper. Its background lives on ::before so a torn clip-path (--torn, set by
+   mockup.js) can cut the edge while the element's own drop-shadow follows the cut shape. */
+.paper {
+    position: relative;
+    isolation: isolate;
+    color: var(--ink);
+    filter: var(--lift-2);
+}
+.paper::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    clip-path: var(--torn, none);
+    border-radius: var(--paper-radius, 0);
+    background:
+        var(--fibres),
+        var(--stains),
+        radial-gradient(130% 110% at 50% 38%, var(--paper-0) 0%, var(--paper-1) 55%, var(--paper-2) 88%, var(--paper-3) 100%);
+    background-size: 220px, 600px, 100% 100%;
+}
+/* burnt edges: a darker rim just inside the cut */
+.paper.burnt::before {
+    background:
+        var(--fibres),
+        var(--stains),
+        radial-gradient(120% 100% at 50% 40%, transparent 62%, rgba(120, 72, 24, 0.35) 88%, rgba(70, 36, 10, 0.7) 100%),
+        radial-gradient(130% 110% at 50% 38%, var(--paper-0) 0%, var(--paper-1) 55%, var(--paper-2) 92%);
+    background-size: 220px, 600px, 100% 100%, 100% 100%;
+}
+.paper.flat {
+    filter: var(--lift-1);
+}
+.paper.high {
+    filter: var(--lift-3);
+}
+
+.sheet {
+    padding: 18px 20px;
+    min-width: 220px;
+}
+.sheet h3,
+.ledger-title {
+    margin: 0 0 8px;
+    font: 400 19px "Almendra SC", serif;
+    color: var(--crimson-deep);
+    letter-spacing: 0.02em;
+}
+/* a hand-ruled line under a heading */
+.ruled {
+    height: 2px;
+    margin: 6px 0 10px;
+    background:
+        linear-gradient(90deg, transparent, var(--rule) 6%, var(--rule) 94%, transparent);
+    border-radius: 2px;
+}
+
+.swatches {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 12px;
+}
+.swatch {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 14px;
+    color: var(--paper-2);
+}
+.swatch i {
+    display: block;
+    height: 54px;
+    border-radius: 7px;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+.swatch code {
+    color: var(--paper-3);
+    font-size: 12px;
+}
+.type-sample {
+    padding: 22px 26px;
+    max-width: 640px;
+}
+.type-sample .t-display {
+    font: 400 46px/1 "Almendra SC", serif;
+    color: var(--crimson-deep);
+}
+.type-sample .t-heading {
+    font: 400 22px "Almendra SC", serif;
+    color: var(--crimson-deep);
+}
+.type-sample .t-label {
+    font: 400 15px "Almendra SC", serif;
+    letter-spacing: 0.06em;
+    color: var(--ink-2);
+}
+.type-sample p {
+    margin: 4px 0;
+    font-size: 16px;
+    line-height: 1.45;
+}
+.type-sample .t-small {
+    font-size: 14px;
+    color: var(--ink-2);
+}
+
+/* ==== Marks: wax seals, ember orbs, gilt ====================================================== */
+
+/* a blob of wax pressed with a seal: a slightly irregular disc with a raised rim */
+.wax {
+    --wax: var(--crimson);
+    --wax-hi: var(--crimson-hi);
+    --wax-deep: var(--crimson-deep);
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: var(--size, 44px);
+    height: var(--size, 44px);
+    color: #fbe9d6;
+    font-size: calc(var(--size, 44px) * 0.42);
+    border-radius: 47% 53% 50% 50% / 52% 46% 54% 48%;
+    background:
+        radial-gradient(circle at 34% 30%, color-mix(in srgb, var(--wax-hi) 85%, white) 0%, var(--wax-hi) 18%, var(--wax) 52%, var(--wax-deep) 100%);
+    box-shadow:
+        inset 0 0 0 calc(var(--size, 44px) * 0.08) color-mix(in srgb, var(--wax-deep) 55%, transparent),
+        inset 0 2px 2px rgba(255, 230, 210, 0.35),
+        inset 0 -3px 4px rgba(0, 0, 0, 0.35),
+        0 2px 1px rgba(30, 6, 4, 0.5),
+        0 4px 8px rgba(0, 0, 0, 0.35);
+    text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.45);
+    flex: none;
+}
+.wax .icon {
+    width: 58%;
+    height: 58%;
+    filter: drop-shadow(0 -1px 0 rgba(0, 0, 0, 0.4));
+}
+.wax.woad {
+    --wax: var(--woad);
+    --wax-hi: var(--woad-hi);
+    --wax-deep: var(--woad-deep);
+}
+.wax.gilt {
+    --wax: var(--gilt);
+    --wax-hi: var(--gilt-hi);
+    --wax-deep: var(--gilt-deep);
+    color: #3a2508;
+    text-shadow: 0 1px 0 rgba(255, 240, 200, 0.5);
+}
+.wax.ink {
+    --wax: #3a2a1a;
+    --wax-hi: #6a5236;
+    --wax-deep: #1a120a;
+}
+.wax.archer {
+    --wax: var(--archer);
+    --wax-hi: #6cbf86;
+    --wax-deep: #1f4f30;
+}
+.wax.warden {
+    --wax: var(--warden);
+    --wax-hi: #f0d36a;
+    --wax-deep: #6e560f;
+    color: #2d2205;
+    text-shadow: 0 1px 0 rgba(255, 240, 200, 0.5);
+}
+.wax.netter {
+    --wax: var(--netter);
+    --wax-hi: #7aa6e0;
+    --wax-deep: #1c3a66;
+}
+.wax.blood {
+    --wax: var(--blood);
+    --wax-hi: #e2434a;
+    --wax-deep: #4a0a0d;
+}
+.wax b {
+    font: 700 1em/1 Georgia, serif;
+}
+
+/* an action: an ember orb, the game's "energy" */
+.orb {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: var(--size, 26px);
+    height: var(--size, 26px);
+    border-radius: 50%;
+    color: #3a1604;
+    font: 700 calc(var(--size, 26px) * 0.5) / 1 Georgia, serif;
+    background: radial-gradient(circle at 36% 30%, #fff6d6 0%, #ffd27a 20%, #f0a73a 48%, #b4481a 82%, #6e240a 100%);
+    box-shadow:
+        0 0 calc(var(--size, 26px) * 0.35) rgba(255, 150, 60, 0.6),
+        inset 0 -2px 3px rgba(80, 20, 0, 0.45),
+        0 0 0 1.5px rgba(70, 30, 8, 0.65);
+    flex: none;
+}
+.orb.spent {
+    background: radial-gradient(circle at 36% 30%, #8a7a66, #4a3e32 60%, #2a221a);
+    box-shadow:
+        inset 0 2px 4px rgba(0, 0, 0, 0.6),
+        0 0 0 1.5px rgba(70, 50, 30, 0.6);
+    color: transparent;
+}
+.orb.free {
+    background: radial-gradient(circle at 36% 30%, #fbf5e6, #d8cdb6 55%, #8f8270);
+    box-shadow:
+        inset 0 -2px 3px rgba(0, 0, 0, 0.3),
+        0 0 0 1.5px rgba(70, 50, 30, 0.55);
+    color: var(--ink-2);
+}
+.orb.pulse::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
+    box-shadow: 0 0 14px 4px rgba(255, 170, 70, 0.7);
+    animation: orb-pulse 1.8s ease-in-out infinite;
+}
+@keyframes orb-pulse {
+    50% {
+        opacity: 0.25;
+    }
+}
+.orb.next {
+    animation: orb-flicker 0.7s ease-in-out infinite;
+}
+@keyframes orb-flicker {
+    50% {
+        filter: brightness(0.6) saturate(0.6);
+    }
+}
+
+/* ==== Controls ================================================================================ */
+
+/* the default button: a tab of card stock with an inked label. It sits up off the page by a
+   2px paper edge, and presses flat when tapped. */
+.btn {
+    --face: linear-gradient(var(--paper-0), var(--paper-1) 70%, var(--paper-2));
+    --edge: var(--paper-4);
+    --text: var(--ink);
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 0 18px;
+    border: 1px solid color-mix(in srgb, var(--edge) 80%, black);
+    border-radius: 7px;
+    background: var(--fibres), var(--face);
+    background-size: 220px, 100% 100%;
+    color: var(--text);
+    font-size: 17px;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.55),
+        0 2px 0 var(--edge),
+        0 4px 8px rgba(0, 0, 0, 0.3);
+    transform: translateY(0);
+    transition:
+        transform 0.12s var(--ease-paper),
+        box-shadow 0.12s var(--ease-paper),
+        filter 0.15s;
+    white-space: nowrap;
+}
+.btn .icon {
+    width: 20px;
+    height: 20px;
+}
+.btn:hover {
+    transform: translateY(-1px);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.6),
+        0 3px 0 var(--edge),
+        0 7px 12px rgba(0, 0, 0, 0.32);
+    filter: brightness(1.04);
+}
+.btn:active,
+.btn.is-pressed {
+    transform: translateY(2px);
+    box-shadow:
+        inset 0 1px 2px rgba(0, 0, 0, 0.2),
+        0 0 0 var(--edge),
+        0 1px 2px rgba(0, 0, 0, 0.3);
+}
+.btn:focus-visible {
+    outline: 2px dashed var(--gilt-hi);
+    outline-offset: 3px;
+}
+.btn:disabled {
+    cursor: default;
+    filter: grayscale(0.7) opacity(0.55);
+    transform: none;
+}
+/* the one main action on screen: gold leaf */
+.btn.primary {
+    --face: linear-gradient(#fbe7a6, var(--gilt-hi) 22%, var(--gilt) 70%, #b98a32);
+    --edge: var(--gilt-deep);
+    --text: #33200a;
+    font-weight: 700;
+    text-shadow: 0 1px 0 rgba(255, 245, 210, 0.6);
+}
+/* a destructive or final action (resign, delete): red wax */
+.btn.danger {
+    --face: linear-gradient(var(--crimson-hi), var(--crimson) 60%, #7c1d14);
+    --edge: var(--crimson-deep);
+    --text: #fbe9d6;
+    text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.4);
+}
+.btn.big {
+    min-height: 52px;
+    padding: 0 26px;
+    font-size: 20px;
+}
+.btn.small {
+    min-height: 34px;
+    padding: 0 12px;
+    font-size: 15px;
+}
+.btn .orb {
+    --size: 22px;
+}
+
+/* a round paper token holding one icon (rules, music, sound, back) */
+.token-btn {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid color-mix(in srgb, var(--paper-4) 80%, black);
+    border-radius: 50%;
+    background: var(--fibres), radial-gradient(circle at 40% 32%, var(--paper-0), var(--paper-1) 60%, var(--paper-2));
+    background-size: 220px, 100% 100%;
+    color: var(--ink);
+    cursor: pointer;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.6),
+        inset 0 0 0 3px rgba(143, 111, 66, 0.18),
+        0 2px 0 var(--paper-4),
+        0 4px 8px rgba(0, 0, 0, 0.3);
+    transition: transform 0.12s var(--ease-paper), box-shadow 0.12s;
+}
+.token-btn .icon {
+    width: 22px;
+    height: 22px;
+}
+.token-btn:hover {
+    transform: translateY(-1px) rotate(-4deg);
+}
+.token-btn:active {
+    transform: translateY(2px);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25), 0 0 0 var(--paper-4);
+}
+.token-btn.off {
+    color: var(--ink-3);
+}
+.token-btn.off::after {
+    /* a pen stroke across a muted icon */
+    content: "";
+    position: absolute;
+    width: 26px;
+    height: 2.5px;
+    border-radius: 2px;
+    background: var(--crimson);
+    transform: rotate(-42deg);
+}
+/* the first tap on resign arms it: the token turns to red wax and asks again */
+.token-btn.armed {
+    border-color: var(--crimson-deep);
+    background: radial-gradient(circle at 36% 30%, var(--crimson-hi), var(--crimson) 55%, var(--crimson-deep));
+    color: #fbe9d6;
+    box-shadow:
+        0 2px 0 var(--crimson-deep),
+        0 0 0 4px rgba(200, 69, 47, 0.25),
+        0 4px 8px rgba(0, 0, 0, 0.3);
+    animation: armed 1s ease-in-out infinite;
+}
+@keyframes armed {
+    50% {
+        box-shadow:
+            0 2px 0 var(--crimson-deep),
+            0 0 0 7px rgba(200, 69, 47, 0.1),
+            0 4px 8px rgba(0, 0, 0, 0.3);
+    }
+}
+
+/* a choice of a few: paper tabs side by side, the chosen one inked in */
+.seg {
+    display: inline-flex;
+    padding: 3px;
+    gap: 3px;
+    border-radius: 9px;
+    background: rgba(43, 29, 16, 0.18);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+.seg label {
+    position: relative;
+}
+.seg input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+.seg span {
+    display: inline-flex;
+    align-items: center;
+    min-height: 34px;
+    padding: 0 13px;
+    border-radius: 6px;
+    color: var(--ink-2);
+    font-size: 16px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+.seg span:hover {
+    background: rgba(255, 250, 235, 0.45);
+    color: var(--ink);
+}
+.seg input:checked + span {
+    background: linear-gradient(#4a3622, #2b1d10);
+    color: var(--paper-0);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 1px 0 rgba(255, 230, 190, 0.15);
+}
+.seg input:focus-visible + span {
+    outline: 2px dashed var(--gilt-deep);
+}
+
+/* a box ticked in ink */
+.check {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--ink);
+    font-size: 16px;
+    cursor: pointer;
+}
+.check input {
+    appearance: none;
+    width: 22px;
+    height: 22px;
+    margin: 0;
+    border: 1.5px solid var(--ink-2);
+    border-radius: 4px 5px 4px 6px;
+    background: rgba(255, 250, 235, 0.55);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+}
+.check input::after {
+    content: "";
+    width: 14px;
+    height: 8px;
+    margin-top: -4px;
+    border-left: 3px solid var(--crimson);
+    border-bottom: 3px solid var(--crimson);
+    border-radius: 0 0 0 2px;
+    transform: rotate(-48deg) scale(0);
+    transition: transform 0.18s var(--ease-settle);
+}
+.check input:checked::after {
+    transform: rotate(-48deg) scale(1);
+}
+
+/* a tooltip: a slip of paper with a keyword title, the way card games explain terms */
+.slip {
+    position: relative;
+    max-width: 260px;
+    padding: 10px 13px 11px;
+    font-size: 15px;
+    line-height: 1.35;
+    --paper-radius: 4px;
+}
+.slip b.kw {
+    display: block;
+    margin-bottom: 3px;
+    font: 400 16px "Almendra SC", serif;
+    color: var(--crimson-deep);
+}
+.slip.warn b.kw {
+    color: var(--crimson);
+}
+.slip.pointer-down::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -9px;
+    width: 16px;
+    height: 10px;
+    translate: -50% 0;
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+    background: var(--paper-2);
+}
+
+/* ==== Cards ==================================================================================== */
+
+/* One design at any size: everything inside is in em, and the font size follows the card width.
+   Below about 190px the rule text hides and only the icon, name and value remain. */
+.card {
+    --cw: 172px;
+    --side: var(--crimson);
+    --side-hi: var(--crimson-hi);
+    --side-deep: var(--crimson-deep);
+    position: relative;
+    display: block;
+    width: var(--cw);
+    height: calc(var(--cw) * 1.4);
+    /* the picture's height; the ribbon, type line and text follow it */
+    --art: 44%;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: calc(var(--cw) * 0.075);
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+    filter: var(--lift-1);
+    transition:
+        transform 0.22s var(--ease-paper),
+        filter 0.22s var(--ease-paper);
+    -webkit-tap-highlight-color: transparent;
+    flex: none;
+}
+.card.dwarves {
+    --side: var(--woad);
+    --side-hi: var(--woad-hi);
+    --side-deep: var(--woad-deep);
+}
+.card.lg {
+    --cw: 250px;
+    --art: 38%;
+}
+.card.sm {
+    --cw: 124px;
+}
+.card.xs {
+    --cw: 96px;
+}
+/* the card stock: cream with a side-coloured double rule; the edge has a few small nicks */
+.card .stock {
+    position: absolute;
+    inset: 0;
+    clip-path: var(--torn, inset(0 round 0.8em));
+    background:
+        var(--fibres),
+        radial-gradient(120% 90% at 50% 30%, var(--paper-0), var(--paper-1) 60%, var(--paper-2) 100%);
+    background-size: 220px, 100% 100%;
+}
+.card .stock::before {
+    /* the outer rule in the side's colour */
+    content: "";
+    position: absolute;
+    inset: 0.45em;
+    border: 0.22em solid var(--side);
+    border-radius: 0.5em;
+    box-shadow:
+        inset 0 0 0 0.12em var(--paper-1),
+        inset 0 0 0 0.2em color-mix(in srgb, var(--side) 60%, transparent);
+}
+.card .art {
+    position: absolute;
+    left: 0.95em;
+    right: 0.95em;
+    top: 1.05em;
+    height: var(--art);
+    overflow: hidden;
+    /* an arched window */
+    border-radius: 45% 45% 0.3em 0.3em / 22% 22% 0.3em 0.3em;
+    background: #2a1a10;
+    box-shadow: inset 0 0 0 0.12em var(--side-deep);
+}
+.card .art img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 40%;
+}
+.card .art::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow:
+        inset 0 0 0 0.12em var(--side-deep),
+        inset 0 0 0 0.24em rgba(244, 216, 138, 0.6),
+        inset 0 -1.2em 1.4em rgba(20, 10, 4, 0.45);
+}
+/* the name ribbon across the bottom of the picture */
+.card .title {
+    position: absolute;
+    left: 0.35em;
+    right: 0.35em;
+    top: calc(var(--art) - 0.05em);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3em;
+    height: 1.85em;
+    padding: 0 1em;
+    color: #fbefd9;
+    font: 400 1.12em/1 "Almendra SC", serif;
+    letter-spacing: 0.03em;
+    text-shadow: 0 0.08em 0 rgba(0, 0, 0, 0.45);
+    white-space: nowrap;
+    background:
+        linear-gradient(var(--side-hi), var(--side) 55%, var(--side-deep));
+    clip-path: polygon(0 0, 100% 0, 96% 50%, 100% 100%, 0 100%, 4% 50%);
+    filter: drop-shadow(0 0.1em 0 rgba(0, 0, 0, 0.3));
+}
+.card .title i {
+    font: italic 400 0.75em "Almendra", serif;
+    opacity: 0.8;
+    text-transform: lowercase;
+}
+.card .type {
+    position: absolute;
+    left: 0;
+    right: 0;
+    /* in this element's own (smaller) em */
+    top: calc(var(--art) + 2.75em);
+    text-align: center;
+    font: 400 0.72em "Almendra SC", serif;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+}
+/* the options, one line each: icon seal, name and value, then the rule text on big cards */
+.card .text {
+    position: absolute;
+    left: 1.05em;
+    right: 1.05em;
+    top: calc(var(--art) + 3em);
+    bottom: 1.1em;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.25em;
+}
+.card .opt {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    column-gap: 0.45em;
+}
+.card .opt .wax {
+    --size: 1.9em;
+    grid-row: span 2;
+}
+.card .opt .name {
+    font: 700 1.15em/1.05 "Almendra", serif;
+    color: var(--ink);
+}
+.card .opt .name .num {
+    font-size: 0.95em;
+    color: var(--side-deep);
+    margin-left: 0.1em;
+}
+.card .opt .rule {
+    display: none;
+    font-size: 0.78em;
+    line-height: 1.2;
+    color: var(--ink-2);
+}
+.card .opt .rule b {
+    color: var(--ink);
+}
+.card.lg .opt .rule {
+    display: block;
+}
+.card .or {
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+    margin: 0 0.4em;
+    color: var(--ink-3);
+    font: italic 0.72em "Almendra", serif;
+}
+.card .or::before,
+.card .or::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--rule);
+}
+.card .cost {
+    position: absolute;
+    left: -0.35em;
+    top: -0.35em;
+    z-index: 2;
+    --size: 2.35em;
+}
+/* a lost option (its dwarf is dead, or the dragon's power is wounded): struck through in red ink */
+.card .opt.lost {
+    opacity: 0.5;
+}
+.card .opt.lost .name {
+    text-decoration: line-through 0.12em var(--crimson);
+}
+
+/* card states */
+.card:hover:not(.dim):not(.static) {
+    transform: translateY(-14%) scale(1.06);
+    filter: var(--lift-3);
+    z-index: 5;
+}
+.card.sel {
+    transform: translateY(-18%) scale(1.08);
+    filter: drop-shadow(0 0 0.2em var(--gilt-hi)) drop-shadow(0 0 0.7em rgba(244, 216, 138, 0.7)) var(--lift-3);
+    z-index: 6;
+}
+.card.dim {
+    cursor: not-allowed;
+}
+.card.dim .stock,
+.card.dim .art,
+.card.dim .title {
+    filter: grayscale(0.85) brightness(0.8);
+}
+.card.dim .cost {
+    filter: grayscale(1) brightness(0.7);
+}
+/* picked to throw away: a red ink cross over the card */
+.card.discard::after {
+    content: "";
+    position: absolute;
+    inset: 18% 16%;
+    z-index: 3;
+    background:
+        linear-gradient(45deg, transparent 46%, rgba(168, 20, 28, 0.85) 46%, rgba(168, 20, 28, 0.85) 54%, transparent 54%),
+        linear-gradient(-45deg, transparent 46%, rgba(168, 20, 28, 0.85) 46%, rgba(168, 20, 28, 0.85) 54%, transparent 54%);
+    filter: url(#ink-rough);
+    animation: stamp-in 0.3s var(--ease-settle) both;
+}
+.card.discard {
+    transform: translateY(-8%) rotate(-3deg);
+}
+/* a block card the answer would spend: lifted, with a blue ink glow */
+.card.spend {
+    transform: translateY(-12%);
+    filter: drop-shadow(0 0 0.3em #9fd0ff) drop-shadow(0 0 0.8em rgba(106, 156, 192, 0.8)) var(--lift-2);
+}
+@keyframes stamp-in {
+    from {
+        transform: scale(1.6) rotate(-8deg);
+        opacity: 0;
+    }
+}
+
+/* the back of a card: the side's seal on patterned stock */
+.card-back {
+    --cw: 120px;
+    position: relative;
+    width: var(--cw);
+    height: calc(var(--cw) * 1.4);
+    font-size: calc(var(--cw) * 0.075);
+}
+.card-back .stock {
+    position: absolute;
+    inset: 0;
+    clip-path: var(--torn, inset(0 round 0.8em));
+    background:
+        var(--fibres),
+        repeating-linear-gradient(45deg, rgba(91, 68, 41, 0.12) 0 2px, transparent 2px 9px),
+        repeating-linear-gradient(-45deg, rgba(91, 68, 41, 0.12) 0 2px, transparent 2px 9px),
+        radial-gradient(circle at 50% 50%, var(--paper-1), var(--paper-2) 80%, var(--paper-3));
+    background-size: 220px, auto, auto, 100% 100%;
+}
+.card-back .stock::before {
+    content: "";
+    position: absolute;
+    inset: 0.45em;
+    border: 0.22em solid var(--side, var(--crimson));
+    border-radius: 0.5em;
+}
+.card-back .wax {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    translate: -50% -50%;
+    --size: 3.6em;
+}
+
+/* the deck: a few backs stacked with a tag showing the count */
+.deck {
+    position: relative;
+    width: 120px;
+    height: 168px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+.deck .card-back {
+    position: absolute;
+    inset: 0;
+    --cw: 120px;
+    filter: var(--lift-1);
+    transition: transform 0.2s var(--ease-paper);
+}
+.deck .card-back:nth-child(1) {
+    transform: translate(5px, 5px) rotate(3deg);
+}
+.deck .card-back:nth-child(2) {
+    transform: translate(2px, 2px) rotate(-2deg);
+}
+.deck:hover .card-back:nth-child(3) {
+    transform: translateY(-10px) rotate(-1deg);
+}
+.deck .count-tag {
+    position: absolute;
+    right: -10px;
+    bottom: -8px;
+    z-index: 3;
+    padding: 3px 9px;
+    font-size: 15px;
+    --paper-radius: 3px;
+}
+.deck .gain {
+    position: absolute;
+    left: 50%;
+    top: -16px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    translate: -50% 0;
+    opacity: 0;
+    transition: opacity 0.2s, transform 0.2s var(--ease-paper);
+    transform: translateY(6px);
+    white-space: nowrap;
+    padding: 3px 10px;
+    font-size: 15px;
+}
+.deck:hover .gain {
+    opacity: 1;
+    transform: translateY(-10px);
+}
+.deck .gain .orb {
+    --size: 20px;
+}
+
+/* the hand: cards fanned on an arc. mockup.js sets each card's rotation and lift */
+.hand {
+    position: relative;
+    height: 290px;
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+}
+.hand .card {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    margin-left: calc(var(--cw) / -2);
+    transform-origin: 50% 120%;
+    transform: translateX(var(--x, 0)) translateY(var(--y, 0)) rotate(var(--r, 0deg));
+}
+.hand .card:hover:not(.dim):not(.static) {
+    transform: translateX(var(--x, 0)) translateY(calc(var(--y, 0px) - 26%)) rotate(0deg) scale(1.2);
+}
+.hand .card.sel {
+    transform: translateX(var(--x, 0)) translateY(calc(var(--y, 0px) - 30%)) rotate(0deg) scale(1.2);
+}
+.hand .card.discard {
+    transform: translateX(var(--x, 0)) translateY(calc(var(--y, 0px) - 10%)) rotate(calc(var(--r, 0deg) - 4deg));
+}
+.hand .card.spend {
+    transform: translateX(var(--x, 0)) translateY(calc(var(--y, 0px) - 16%)) rotate(var(--r, 0deg));
+}
+.hand-count {
+    font-size: 15px;
+    padding: 3px 10px;
+    --paper-radius: 3px;
+}
+.hand-count.full .num {
+    color: var(--crimson);
+}
+
+/* ==== HUD ===================================================================================== */
+
+/* a player's name tag, pinned to the top of the board. The one whose turn it is hangs lower,
+   with a gilt thread */
+.player-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 14px 7px 7px;
+    font-size: 17px;
+    transition: transform 0.3s var(--ease-settle);
+    --paper-radius: 4px;
+}
+.player-tag .wax {
+    --size: 32px;
+}
+.player-tag small {
+    display: block;
+    color: var(--ink-3);
+    font-size: 13px;
+    line-height: 1;
+}
+.player-tag .who {
+    line-height: 1.05;
+    font-weight: 700;
+}
+.player-tag.idle {
+    opacity: 0.82;
+    transform: translateY(-4px) scale(0.94);
+}
+.player-tag.active {
+    transform: translateY(4px);
+}
+.player-tag.active::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: -5px;
+    height: 3px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, transparent, var(--gilt-hi), transparent);
+    box-shadow: 0 0 8px var(--gilt);
+}
+
+/* the status ribbon: what is happening now, and what to do */
+.ribbon {
+    position: relative;
+    display: inline-block;
+    min-width: 380px;
+    padding: 9px 46px 10px;
+    text-align: center;
+    color: var(--ink);
+    filter: var(--lift-2);
+}
+.ribbon::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+        var(--fibres),
+        linear-gradient(var(--paper-0), var(--paper-1) 60%, var(--paper-2));
+    background-size: 220px, 100% 100%;
+    /* forked ends */
+    clip-path: polygon(0 0, 100% 0, calc(100% - 22px) 50%, 100% 100%, 0 100%, 22px 50%);
+}
+.ribbon .status {
+    font: 400 21px/1.15 "Almendra SC", serif;
+    color: var(--ink);
+}
+.ribbon .status.mine {
+    color: var(--crimson-deep);
+}
+.ribbon .status.warn {
+    color: var(--crimson);
+}
+.ribbon .hint {
+    margin-top: 2px;
+    font-size: 15px;
+    color: var(--ink-2);
+}
+.ribbon.flash {
+    animation: ribbon-shake 0.4s;
+}
+@keyframes ribbon-shake {
+    25% {
+        transform: translateX(-5px) rotate(-0.6deg);
+    }
+    60% {
+        transform: translateX(4px) rotate(0.4deg);
+    }
+}
+
+/* the hunt timer: a strip of paper burning down from the right. Its length is the dwarves'
+   cards left; the dragon's seal waits at the burnt-out end */
+.fuse {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 520px;
+}
+.fuse .label {
+    font: 400 14px "Almendra SC", serif;
+    letter-spacing: 0.05em;
+    color: var(--paper-0);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+    white-space: nowrap;
+}
+.fuse .track {
+    position: relative;
+    flex: 1;
+    height: 22px;
+}
+.fuse .track::before {
+    /* the ash line where the strip has already burnt */
+    content: "";
+    position: absolute;
+    left: 14px;
+    right: 0;
+    top: 9px;
+    height: 4px;
+    border-radius: 2px;
+    background: repeating-linear-gradient(90deg, rgba(40, 30, 22, 0.7) 0 6px, transparent 6px 10px);
+}
+.fuse .strip {
+    position: absolute;
+    left: 14px;
+    top: 0;
+    bottom: 0;
+    width: calc((100% - 14px) * var(--left, 1));
+    filter: var(--lift-1);
+    transition: width 0.6s var(--ease-paper);
+}
+.fuse .strip::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+        var(--fibres),
+        repeating-linear-gradient(90deg, transparent 0 calc(100% / var(--ticks, 38) - 1px), rgba(91, 68, 41, 0.35) calc(100% / var(--ticks, 38) - 1px) calc(100% / var(--ticks, 38))),
+        linear-gradient(var(--paper-0), var(--paper-1) 60%, var(--paper-2));
+    background-size: 220px, calc((100% / var(--left, 1)) * 1) 100%, 100% 100%;
+    clip-path: polygon(0 8%, 100% 0, 100% 100%, 0 92%);
+}
+/* the burning edge: charred paper and a glow */
+.fuse .strip::after {
+    content: "";
+    position: absolute;
+    right: -3px;
+    top: -2px;
+    bottom: -2px;
+    width: 14px;
+    border-radius: 40% 60% 60% 40%;
+    background: radial-gradient(ellipse at 70% 50%, #fff2c0 0%, #ffb257 25%, #d1491c 50%, #2a140a 75%, transparent 80%);
+    filter: blur(0.4px);
+    animation: flicker 0.9s steps(3) infinite;
+}
+.fuse.low .strip::after {
+    width: 18px;
+    animation-duration: 0.45s;
+}
+@keyframes flicker {
+    50% {
+        filter: blur(0.6px) brightness(1.25);
+    }
+}
+.fuse .end {
+    position: absolute;
+    left: -6px;
+    top: 50%;
+    translate: 0 -50%;
+    z-index: 2;
+    --size: 34px;
+}
+.fuse.low .end {
+    animation: seal-throb 1s ease-in-out infinite;
+}
+@keyframes seal-throb {
+    50% {
+        transform: scale(1.12);
+        box-shadow: 0 0 16px 4px rgba(200, 69, 47, 0.6);
+    }
+}
+.fuse .count {
+    min-width: 40px;
+    padding: 2px 8px;
+    font-size: 18px;
+    text-align: center;
+    --paper-radius: 3px;
+}
+.fuse .sparks {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+.fuse .spark {
+    position: absolute;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: #ffd27a;
+    box-shadow: 0 0 6px #ff9a40;
+    animation: spark 0.9s ease-out forwards;
+}
+@keyframes spark {
+    to {
+        transform: translate(var(--dx), var(--dy));
+        opacity: 0;
+    }
+}
+
+/* the dragon's wound ledger and the dwarves' roll: both are ledger sheets of rows */
+.ledger {
+    width: 300px;
+    padding: 13px 16px 14px;
+}
+.ledger-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 2px;
+}
+.ledger-head .ledger-title {
+    margin: 0;
+    flex: 1;
+}
+.ledger-head .wax {
+    --size: 38px;
+}
+.ledger-head .tally {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    line-height: 1;
+}
+.ledger-head .tally small {
+    font: 400 11px "Almendra SC", serif;
+    letter-spacing: 0.06em;
+    color: var(--ink-3);
+}
+.lrow {
+    display: grid;
+    grid-template-columns: 22px 1fr auto 34px;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 0 6px;
+    margin: 0 -6px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    width: calc(100% + 12px);
+    font-size: 16px;
+    color: var(--ink);
+    text-align: left;
+}
+.lrow + .lrow {
+    border-top: 1px dashed var(--rule);
+    border-radius: 0;
+}
+.lrow > .icon {
+    width: 20px;
+    height: 20px;
+    color: var(--ink-2);
+}
+.lrow .of {
+    font-size: 14px;
+    text-align: right;
+    color: var(--ink-2);
+}
+.lrow .slots {
+    display: flex;
+    gap: 4px;
+}
+/* an empty wound space: a hand-drawn ink circle */
+.slot {
+    display: inline-block;
+    flex: none;
+    position: relative;
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(91, 68, 41, 0.55);
+    border-right-color: rgba(91, 68, 41, 0.35);
+}
+/* a wound: a drop of blood-red wax pressed into the space */
+.slot.wound::after,
+.slot.ghost::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    border-radius: 50% 50% 50% 50% / 44% 44% 56% 56%;
+    background: radial-gradient(circle at 35% 30%, #ff8a7a 0%, #d02a2e 30%, var(--blood) 60%, #4a0a0d 100%);
+    box-shadow: 0 1px 1px rgba(40, 0, 0, 0.5);
+}
+.slot.wound.new::after {
+    animation: wax-drop 0.5s var(--ease-settle) both;
+}
+@keyframes wax-drop {
+    from {
+        transform: scale(2.2) translateY(-8px);
+        opacity: 0;
+    }
+    60% {
+        transform: scale(0.85);
+        opacity: 1;
+    }
+}
+/* a wound an attack would deal: a see-through drop that pulses */
+.slot.ghost::after {
+    opacity: 0.4;
+    animation: ghost 1.1s ease-in-out infinite;
+}
+@keyframes ghost {
+    50% {
+        opacity: 0.15;
+    }
+}
+/* a dwarf's health: little shields, inked in the dwarf's colour */
+.pip {
+    display: inline-block;
+    flex: none;
+    width: 15px;
+    height: 17px;
+    clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
+    background: var(--pip, var(--archer));
+    box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.25);
+}
+.pip.gone {
+    background: rgba(91, 68, 41, 0.22);
+    box-shadow: none;
+}
+.lrow.losing > .icon,
+.lrow.losing .name {
+    color: var(--crimson);
+}
+.lrow.losing .name {
+    text-decoration: line-through dashed 1.5px var(--crimson);
+}
+.lrow.lost {
+    opacity: 0.45;
+}
+.lrow.lost .name {
+    text-decoration: line-through 2px var(--crimson);
+}
+/* choosing where a wound goes: rows with room are tappable */
+button.lrow {
+    cursor: pointer;
+    font-family: inherit;
+}
+button.lrow.pick {
+    background: rgba(214, 166, 70, 0.18);
+    box-shadow: inset 0 0 0 1.5px rgba(140, 100, 32, 0.55);
+    border-radius: 6px;
+}
+button.lrow.pick + button.lrow.pick {
+    margin-top: 3px;
+    border-top: 0;
+}
+button.lrow.pick:hover {
+    background: rgba(214, 166, 70, 0.38);
+}
+.lrow .wax {
+    --size: 24px;
+    font-size: 12px;
+}
+.lrow.down {
+    opacity: 0.4;
+}
+.lrow.down .name {
+    text-decoration: line-through 2px var(--crimson);
+}
+.lrow.netted {
+    color: var(--woad-deep);
+}
+.fury-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 8px 1px 5px;
+    border-radius: 999px;
+    background: rgba(214, 166, 70, 0.3);
+    color: #5a3e0c;
+    font: 400 13px "Almendra SC", serif;
+}
+.fury-chip.used {
+    background: none;
+    color: var(--ink-3);
+    text-decoration: line-through;
+}
+
+/* the actions left this turn: one big ember orb with the count, like an energy orb */
+.actions-orb {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 86px;
+    height: 86px;
+}
+.actions-orb .orb {
+    grid-auto-flow: column;
+    align-items: baseline;
+    align-content: center;
+    --size: 70px;
+    font-size: 30px;
+}
+.actions-orb .orb small {
+    font-size: 0.55em;
+    opacity: 0.7;
+}
+.actions-orb .ring {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: var(--fibres), radial-gradient(circle, var(--paper-1) 58%, var(--paper-3) 72%, transparent 73%);
+    background-size: 220px, 100% 100%;
+    filter: var(--lift-1);
+}
+.actions-orb .ring::after {
+    content: "";
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
+    border: 1.5px dashed rgba(91, 68, 41, 0.45);
+}
+.actions-orb .label {
+    position: absolute;
+    bottom: -14px;
+    padding: 1px 8px;
+    font: 400 13px "Almendra SC", serif;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    --paper-radius: 3px;
+}
+.actions-orb.theirs .orb {
+    filter: saturate(0.3) brightness(0.8);
+}
+.actions-orb.spent .orb {
+    background: radial-gradient(circle at 36% 30%, #8a7a66, #4a3e32 60%, #2a221a);
+    color: #cbb89a;
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+
+/* the game log: a narrow scroll of the last moves */
+.log {
+    width: 280px;
+    margin: 0;
+    padding: 9px 14px 10px 30px;
+    font-size: 14px;
+    line-height: 1.4;
+    color: var(--ink-2);
+    --paper-radius: 3px;
+}
+.log li:last-child {
+    color: var(--ink);
+}
+.log li::marker {
+    color: var(--crimson);
+}
+
+/* ==== Prompts and board call-outs ============================================================= */
+
+/* a card with two options splits into two small option slips above it; tap one */
+.opt-pick {
+    display: flex;
+    gap: 16px;
+}
+.opt-slip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 132px;
+    padding: 12px 10px 12px;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    text-align: center;
+    transition: transform 0.2s var(--ease-settle);
+    animation: slip-in 0.35s var(--ease-settle) both;
+}
+.opt-slip:nth-child(2) {
+    animation-delay: 0.06s;
+}
+.opt-slip:hover {
+    transform: translateY(-6px) rotate(-1.5deg);
+}
+.opt-slip .wax {
+    --size: 46px;
+}
+.opt-slip .name {
+    font: 700 18px "Almendra", serif;
+}
+.opt-slip .rule {
+    font-size: 13px;
+    line-height: 1.25;
+    color: var(--ink-2);
+}
+.opt-slip.lost {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+.opt-slip.lost .name {
+    text-decoration: line-through 2px var(--crimson);
+}
+@keyframes slip-in {
+    from {
+        opacity: 0;
+        transform: translateY(30px) rotate(6deg) scale(0.8);
+    }
+}
+
+/* an incoming attack: one seal per hit. A Guard or Shield stamps it blocked */
+.hits {
+    display: flex;
+    gap: 18px;
+    justify-content: center;
+}
+.hit {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 112px;
+    padding: 10px 8px 12px;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    animation: slip-in 0.35s var(--ease-settle) both;
+}
+.hit:nth-child(2) {
+    animation-delay: 0.07s;
+}
+.hit:nth-child(3) {
+    animation-delay: 0.14s;
+}
+.hit .face {
+    --size: 46px;
+}
+.hit .by {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 14px;
+    color: var(--ink-2);
+}
+.hit .by .icon {
+    width: 18px;
+    height: 18px;
+}
+.hit .dmg {
+    position: absolute;
+    right: 8px;
+    top: 4px;
+    --size: 30px;
+    font-size: 14px;
+}
+.hit .name {
+    font: 700 15px "Almendra", serif;
+}
+.hit .stamp {
+    position: absolute;
+    left: 50%;
+    top: 40%;
+    translate: -50% -50%;
+    display: none;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 9px;
+    border: 2.5px solid var(--woad);
+    border-radius: 5px;
+    color: var(--woad);
+    font: 400 17px "Almendra SC", serif;
+    letter-spacing: 0.08em;
+    transform: rotate(-14deg);
+    filter: url(#ink-rough);
+    background: rgba(236, 220, 184, 0.55);
+}
+.hit.blocked .stamp {
+    display: flex;
+    animation: stamp-in 0.3s var(--ease-settle) both;
+}
+.hit.blocked .face,
+.hit.blocked .dmg {
+    filter: grayscale(0.8) opacity(0.5);
+}
+
+/* small paper tags over the 3D figures: health, incoming damage, short hints */
+.board-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px 2px 3px;
+    font-size: 14px;
+    --paper-radius: 3px;
+}
+.board-tag .wax {
+    --size: 20px;
+    font-size: 10px;
+}
+.threat {
+    --size: 30px;
+    font-size: 14px;
+}
+.pop {
+    font: 700 34px Georgia, serif;
+    color: #ff6a4a;
+    -webkit-text-stroke: 1.5px #4a0a0d;
+    text-shadow: 0 3px 0 #4a0a0d, 0 0 12px rgba(255, 80, 40, 0.5);
+    animation: pop-rise 1.4s ease-out infinite;
+}
+.pop.blocked {
+    color: #b8dcff;
+    -webkit-text-stroke-color: var(--woad-deep);
+    text-shadow: 0 3px 0 var(--woad-deep);
+    font: 400 26px "Almendra SC", serif;
+}
+@keyframes pop-rise {
+    0% {
+        transform: translateY(10px) scale(0.6);
+        opacity: 0;
+    }
+    15% {
+        transform: translateY(0) scale(1.15);
+        opacity: 1;
+    }
+    70% {
+        opacity: 1;
+    }
+    100% {
+        transform: translateY(-34px) scale(1);
+        opacity: 0;
+    }
+}
+.hex-hint {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    font: 400 15px "Almendra SC", serif;
+    color: var(--paper-0);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+    animation: bob 1.2s ease-in-out infinite;
+}
+.hex-hint::after {
+    content: "";
+    width: 12px;
+    height: 10px;
+    background: var(--gilt-hi);
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+    filter: drop-shadow(0 1px 1px black);
+}
+@keyframes bob {
+    50% {
+        transform: translateY(5px);
+    }
+}
+
+/* whose turn: a torn paper strip sweeps across the board and away */
+.splash-lane {
+    position: relative;
+    height: 120px;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+}
+.splash {
+    padding: 14px 80px 16px;
+    font: 400 44px "Almendra SC", serif;
+    color: var(--crimson-deep);
+    white-space: nowrap;
+}
+.splash.theirs {
+    color: var(--ink-2);
+}
+.splash.go {
+    animation: splash 1.8s var(--ease-paper) both;
+}
+@keyframes splash {
+    0% {
+        transform: translateX(-120%) rotate(-3deg);
+    }
+    22% {
+        transform: translateX(0) rotate(-1deg);
+    }
+    75% {
+        transform: translateX(2%) rotate(-1deg);
+    }
+    100% {
+        transform: translateX(130%) rotate(2deg);
+    }
+}
+
+/* ==== Screens ==================================================================================== */
+
+/* every screen is drawn at 1440×900 and scaled to fit the page (or at 390×844 for a phone) */
+.screen-tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+}
+.screen-tabs button {
+    min-height: 36px;
+}
+.screen-tabs button[aria-pressed="true"] {
+    --face: linear-gradient(#4a3622, #2b1d10);
+    --text: var(--paper-0);
+    --edge: #120c06;
+}
+.viewport {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    border-radius: 8px;
+    box-shadow: 0 0 0 1px #3a2a1c, 0 14px 40px rgba(0, 0, 0, 0.6);
+}
+.viewport.phone {
+    width: 400px;
+    aspect-ratio: 390 / 844;
+    border-radius: 34px;
+    box-shadow: 0 0 0 10px #0b0806, 0 0 0 11px #3a2a1c, 0 14px 40px rgba(0, 0, 0, 0.6);
+}
+.stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1440px;
+    height: 900px;
+    transform-origin: 0 0;
+    background: url("art/board-game-wide.jpg") center / cover;
+    overflow: hidden;
+}
+.stage.lobby {
+    background-image: url("art/board-lobby-wide.jpg");
+}
+.stage.phone {
+    width: 390px;
+    height: 844px;
+    background-image: url("art/board-game-phone.jpg");
+}
+.stage > * {
+    position: absolute;
+}
+.stage .vignette {
+    inset: 0;
+    background: radial-gradient(120% 90% at 50% 45%, transparent 55%, rgba(10, 6, 2, 0.55));
+    pointer-events: none;
+}
+
+/* lobby */
+.title-banner {
+    left: 50%;
+    top: 26px;
+    translate: -50% 0;
+    padding: 10px 70px 14px;
+    text-align: center;
+}
+.title-banner h2 {
+    margin: 0;
+    font: 400 62px/1 "Almendra SC", serif;
+    letter-spacing: 0.02em;
+    background: linear-gradient(#f9e29a, var(--gilt) 55%, #9a6a1f);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 1px 0 #5a3410) drop-shadow(0 2px 0 rgba(60, 30, 8, 0.6));
+}
+.title-banner p {
+    margin: 2px 0 0;
+    font: italic 17px "Almendra", serif;
+    color: var(--ink-2);
+}
+.side-pick {
+    left: 50%;
+    top: 170px;
+    translate: -50% 0;
+    display: flex;
+    gap: 70px;
+    align-items: center;
+}
+.side-card {
+    position: relative;
+    width: 380px;
+    height: 470px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    color: var(--ink);
+    text-align: center;
+    filter: var(--lift-2);
+    transition: transform 0.3s var(--ease-settle), filter 0.3s;
+}
+.side-card .stock {
+    position: absolute;
+    inset: 0;
+    clip-path: var(--torn, inset(0 round 14px));
+    background:
+        var(--fibres),
+        radial-gradient(120% 90% at 50% 30%, var(--paper-0), var(--paper-1) 60%, var(--paper-2) 100%);
+    background-size: 220px, 100% 100%;
+}
+.side-card .stock::before {
+    content: "";
+    position: absolute;
+    inset: 9px;
+    border: 4px solid var(--side, var(--crimson));
+    border-radius: 9px;
+}
+.side-card .art {
+    position: absolute;
+    left: 20px;
+    right: 20px;
+    top: 20px;
+    height: 300px;
+    overflow: hidden;
+    border-radius: 48% 48% 6px 6px / 18% 18% 6px 6px;
+    box-shadow: inset 0 0 0 2px var(--side-deep, var(--crimson-deep));
+}
+.side-card .art img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 30%;
+}
+.side-card .art::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 2px var(--side-deep, var(--crimson-deep)), inset 0 0 0 4px rgba(244, 216, 138, 0.6), inset 0 -30px 40px rgba(20, 10, 4, 0.4);
+}
+.side-card .name {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    top: 296px;
+    height: 46px;
+    display: grid;
+    place-items: center;
+    font: 400 28px "Almendra SC", serif;
+    color: #fbefd9;
+    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
+    background: linear-gradient(var(--side-hi, var(--crimson-hi)), var(--side, var(--crimson)) 55%, var(--side-deep, var(--crimson-deep)));
+    clip-path: polygon(0 0, 100% 0, 96% 50%, 100% 100%, 0 100%, 4% 50%);
+}
+.side-card .blurb {
+    position: absolute;
+    left: 34px;
+    right: 34px;
+    top: 356px;
+    font-size: 17px;
+    line-height: 1.4;
+    color: var(--ink-2);
+}
+.side-card .roster {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 22px;
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+}
+.side-card .roster .wax {
+    --size: 30px;
+    font-size: 14px;
+}
+.side-card.dwarves {
+    --side: var(--woad);
+    --side-hi: var(--woad-hi);
+    --side-deep: var(--woad-deep);
+}
+.side-card:hover {
+    transform: translateY(-6px) rotate(-0.6deg);
+}
+.side-card.chosen {
+    transform: translateY(-10px) scale(1.03);
+    filter: drop-shadow(0 0 3px var(--gilt-hi)) drop-shadow(0 0 16px rgba(244, 216, 138, 0.55)) var(--lift-3);
+}
+.side-card:not(.chosen) {
+    filter: var(--lift-2) saturate(0.75) brightness(0.88);
+}
+.side-card .chosen-seal {
+    position: absolute;
+    right: -14px;
+    top: -14px;
+    --size: 62px;
+    font: 400 13px/1 "Almendra SC", serif;
+    display: none;
+    transform: rotate(12deg);
+}
+.side-card.chosen .chosen-seal {
+    display: grid;
+    animation: stamp-in 0.35s var(--ease-settle) both;
+}
+.versus {
+    --size: 64px;
+    font: 400 24px "Almendra SC", serif;
+}
+.lobby-ledger {
+    left: 50%;
+    bottom: 20px;
+    translate: -50% 0;
+    width: 1180px;
+    padding: 16px 22px 14px;
+}
+.lobby-ledger .bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.lobby-ledger .spacer {
+    flex: 1;
+}
+.lobby-ledger .lists {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 26px;
+    margin-top: 12px;
+}
+.lobby-ledger h4 {
+    margin: 0 0 4px;
+    font: 400 15px "Almendra SC", serif;
+    letter-spacing: 0.06em;
+    color: var(--crimson-deep);
+}
+.entry {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 5px 6px;
+    border: 0;
+    border-bottom: 1px dashed var(--rule);
+    background: none;
+    color: var(--ink);
+    font-size: 15px;
+    text-align: left;
+    cursor: pointer;
+    border-radius: 4px 4px 0 0;
+}
+.entry:hover {
+    background: rgba(214, 166, 70, 0.18);
+}
+.entry .wax {
+    --size: 26px;
+    font-size: 12px;
+}
+.entry .what {
+    flex: 1;
+    line-height: 1.15;
+}
+.entry .what small {
+    display: block;
+    color: var(--ink-3);
+    font-size: 13px;
+}
+.entry .tag {
+    font: 400 13px "Almendra SC", serif;
+    color: var(--ink-3);
+}
+.entry .tag.go {
+    color: var(--crimson);
+}
+.entry-empty {
+    padding: 6px;
+    font-style: italic;
+    color: var(--ink-3);
+    font-size: 15px;
+}
+
+/* in-game layout */
+.g-top {
+    left: 0;
+    right: 0;
+    top: 14px;
+    padding: 0 18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+.g-top .players {
+    flex: 1;
+    display: flex;
+    justify-content: center;
+    gap: 14px;
+}
+.g-top .tools {
+    display: flex;
+    gap: 8px;
+}
+.g-ribbon {
+    left: 50%;
+    top: 86px;
+    translate: -50% 0;
+}
+.g-fuse {
+    left: 50%;
+    top: 152px;
+    translate: -50% 0;
+}
+.g-mat {
+    left: 18px;
+    top: 84px;
+}
+.g-roll {
+    right: 18px;
+    top: 84px;
+}
+.g-log {
+    left: 22px;
+    bottom: 140px;
+}
+.g-orb {
+    left: 40px;
+    bottom: 36px;
+}
+.g-hand {
+    left: 50%;
+    bottom: -18px;
+    width: 900px;
+    translate: -50% 0;
+}
+.g-hand .card {
+    --cw: 156px;
+}
+.g-deck {
+    right: 44px;
+    bottom: 34px;
+}
+.g-handcount {
+    right: 50px;
+    bottom: 218px;
+}
+.g-tray {
+    left: 50%;
+    bottom: 300px;
+    translate: -50% 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+}
+.g-tray .buttons {
+    display: flex;
+    gap: 10px;
+}
+.g-fury {
+    right: 186px;
+    bottom: 60px;
+}
+
+/* the end of a game: the board turns grey, a torn banner names the winner */
+.stage.ended {
+    filter: none;
+}
+.stage.ended::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    backdrop-filter: grayscale(1) brightness(0.6);
+    z-index: 1;
+}
+.ending {
+    left: 50%;
+    top: 50%;
+    translate: -50% -50%;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+}
+.ending .banner {
+    padding: 26px 110px 30px;
+    text-align: center;
+}
+.ending .banner .seal {
+    position: absolute;
+    left: 50%;
+    top: -38px;
+    translate: -50% 0;
+    --size: 76px;
+}
+.ending h2 {
+    margin: 10px 0 4px;
+    font: 400 96px/1 "Almendra SC", serif;
+    color: var(--crimson-deep);
+}
+.ending.won h2 {
+    background: linear-gradient(#f9e29a, var(--gilt) 55%, #9a6a1f);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 2px 0 #5a3410);
+}
+.ending.lost h2 {
+    color: #3a2e24;
+}
+.ending .sub {
+    font-size: 20px;
+    color: var(--ink-2);
+}
+.ending .buttons {
+    display: flex;
+    gap: 12px;
+}
+.ending .embers {
+    position: absolute;
+    inset: -200px;
+    pointer-events: none;
+}
+.ember {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #ffd27a;
+    box-shadow: 0 0 8px #ff9a40;
+    animation: ember 3s ease-out infinite;
+}
+.ending.lost .ember {
+    background: #b9b0a6;
+    box-shadow: none;
+}
+@keyframes ember {
+    0% {
+        transform: translate(0, 0);
+        opacity: 0;
+    }
+    10% {
+        opacity: 1;
+    }
+    100% {
+        transform: translate(var(--dx), var(--dy));
+        opacity: 0;
+    }
+}
+
+/* rules: torn pages on a dark scrim, each with its icons */
+.scrim {
+    inset: 0;
+    background: var(--scrim);
+    backdrop-filter: blur(2px);
+}
+.rules-head {
+    left: 60px;
+    right: 60px;
+    top: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.rules-head h2 {
+    margin: 0;
+    font: 400 38px "Almendra SC", serif;
+    color: var(--gilt-hi);
+}
+.rules-grid {
+    left: 60px;
+    right: 60px;
+    top: 100px;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 26px 22px;
+}
+.rule-page {
+    padding: 22px 22px 24px;
+    font-size: 16px;
+    line-height: 1.42;
+    animation: page-rise 0.45s var(--ease-settle) both;
+}
+.rule-page:nth-child(2n) {
+    rotate: 0.7deg;
+}
+.rule-page:nth-child(3n) {
+    rotate: -0.9deg;
+}
+.rule-page h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font: 400 22px "Almendra SC", serif;
+    color: var(--crimson-deep);
+}
+.rule-page h3 .icon {
+    width: 24px;
+    height: 24px;
+    color: var(--ink-2);
+}
+.rule-page ul {
+    margin: 0;
+    padding-left: 18px;
+}
+.rule-page li + li {
+    margin-top: 5px;
+}
+.rule-page li::marker {
+    color: var(--crimson);
+}
+.rule-page .kw {
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+}
+.rule-page .kw .icon {
+    color: var(--crimson);
+    margin-right: 2px;
+}
+.rule-page.dwarves .kw .icon {
+    color: var(--woad);
+}
+@keyframes page-rise {
+    from {
+        opacity: 0;
+        transform: translateY(40px) rotate(3deg);
+    }
+}
+
+/* phone */
+.stage.phone .p-top {
+    left: 10px;
+    right: 10px;
+    top: 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.stage.phone .token-btn {
+    width: 36px;
+    height: 36px;
+}
+.stage.phone .token-btn .icon {
+    width: 18px;
+    height: 18px;
+}
+.stage.phone .player-tag {
+    font-size: 14px;
+    padding: 4px 9px 5px 4px;
+    gap: 6px;
+}
+.stage.phone .player-tag .wax {
+    --size: 24px;
+}
+.stage.phone .p-players {
+    flex: 1;
+    display: flex;
+    gap: 6px;
+    justify-content: center;
+}
+.stage.phone .ribbon {
+    min-width: 0;
+    width: 360px;
+    padding: 6px 30px 7px;
+}
+.stage.phone .ribbon .status {
+    font-size: 17px;
+}
+.stage.phone .ribbon .hint {
+    font-size: 13px;
+}
+.p-ribbon {
+    left: 15px;
+    top: 58px;
+}
+.p-fuse {
+    left: 15px;
+    right: 15px;
+    top: 122px;
+}
+.p-fuse .fuse {
+    width: 100%;
+}
+.p-mats {
+    left: 8px;
+    right: 8px;
+    top: 158px;
+    display: flex;
+    gap: 6px;
+}
+.p-mats .ledger {
+    width: auto;
+    flex: 1;
+    padding: 8px 9px;
+}
+.p-mats .lrow {
+    grid-template-columns: 16px 1fr auto;
+    font-size: 13px;
+    min-height: 24px;
+    gap: 5px;
+}
+.p-mats .lrow .of,
+.p-mats .lrow .name {
+    display: none;
+}
+.p-mats .slot {
+    width: 13px;
+    height: 13px;
+}
+.p-mats .pip {
+    width: 10px;
+    height: 12px;
+}
+.p-mats .lrow > .icon {
+    width: 16px;
+    height: 16px;
+}
+.p-mats .lrow .wax {
+    --size: 18px;
+    font-size: 9px;
+}
+.p-mats .tally small,
+.p-mats .fury-chip {
+    display: none;
+}
+.p-mats .ledger-title {
+    font-size: 15px;
+}
+.p-mats .ledger-head .wax {
+    --size: 26px;
+    font-size: 12px;
+}
+.p-hand {
+    left: 0;
+    right: 0;
+    bottom: 2px;
+}
+.p-orb {
+    left: 12px;
+    bottom: 230px;
+    transform: scale(0.72);
+    transform-origin: 0 100%;
+}
+.p-deck {
+    right: 14px;
+    bottom: 236px;
+    transform: scale(0.55);
+    transform-origin: 100% 100%;
+}
+
+/* ==== Motion & sound tab ===================================================================== */
+
+.sound-table {
+    width: 100%;
+    max-width: 1100px;
+    border-collapse: collapse;
+    font-size: 16px;
+}
+.sound-table th {
+    text-align: left;
+    font: 400 15px "Almendra SC", serif;
+    letter-spacing: 0.05em;
+    color: var(--crimson-deep);
+    padding: 6px 10px;
+    border-bottom: 2px solid var(--rule);
+}
+.sound-table td {
+    padding: 7px 10px;
+    border-bottom: 1px dashed var(--rule);
+    vertical-align: middle;
+    color: var(--ink);
+}
+.sound-table td small {
+    color: var(--ink-2);
+}
+.motion-demos {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 20px;
+}
+.motion-demo {
+    padding: 16px 18px 18px;
+}
+.motion-demo .stagebox {
+    position: relative;
+    height: 200px;
+    margin: 10px 0;
+    border-radius: 6px;
+    background: url("art/board-game-wide.jpg") center / 180%;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3);
+}
+.motion-demo p {
+    margin: 0 0 8px;
+    font-size: 15px;
+    color: var(--ink-2);
+    line-height: 1.4;
+}
+.notes {
+    max-width: 980px;
+    padding: 22px 26px;
+    font-size: 16px;
+    line-height: 1.5;
+}
+.notes h3 {
+    margin-top: 0;
+}
+.notes ul {
+    margin: 6px 0 0;
+    padding-left: 20px;
+}
+.notes li + li {
+    margin-top: 6px;
+}
+.notes code {
+    font-size: 14px;
+    background: rgba(91, 68, 41, 0.12);
+    padding: 0 4px;
+    border-radius: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}
