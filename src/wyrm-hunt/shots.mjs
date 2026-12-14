@@ -35,6 +35,8 @@ const SCENES = {
     notice: { device: { ...DESKTOP, deviceScaleFactor: 1 }, side: DRAGON, hand: DRAGON_HAND, tapCard: "guard", show: "page" },
     "phone-menu": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, menu: true, show: "page" },
     "phone-choice": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, pick: "bite 2/move 2", show: "page" },
+    lobby: { device: DESKTOP, lobby: true, show: "page" },
+    "phone-lobby": { device: PHONE, lobby: true, show: "page" },
     art: { device: DESKTOP, side: DRAGON, hand: DRAGON_HAND, show: "art" },
 };
 

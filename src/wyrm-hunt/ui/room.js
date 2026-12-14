@@ -5,7 +5,6 @@ import {
     DWARVES,
     CARDS,
     optName,
-    cardName,
     actorOf,
     dealSeed,
     initialState,
@@ -72,14 +71,8 @@ export function describeMove(sender, act, fx) {
     else if (act.t === "place") s = who + " placed the dwarves";
     else if (act.t === "keep") s = who + " kept the starting hand";
     else if (act.t === "redraw") s = who + " exchanged the starting hand";
-    else
-        s =
-            who +
-            " played " +
-            cardName(act.card) +
-            " (" +
-            optName(CARDS[act.card].opts[act.opt]) +
-            ")";
+    // the option played is what counts; the card's other option is no news
+    else s = who + " played " + optName(CARDS[act.card].opts[act.opt]);
     const bits = [];
     for (const f of fx || []) {
         if (f.t === "hit")

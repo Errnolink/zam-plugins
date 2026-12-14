@@ -23,7 +23,7 @@ export const DRAGON_HAND = ["bite 2/move 2", "fire 2", "flight", "move 1/guard",
 export const DWARF_HAND = ["strike 1/step 1", "crossbow 1/march 1", "step 1/shield", "rally 1", "net/step 1", "strike 2"];
 // The dragon in the middle with the Warden next to it, so Bite and Strike can be played.
 export const PIECES = { dragon: [0, 0], dwarves: [[-2, 2], [0, 1], [2, -2]] };
-export const LOG = ["Computer played Step 1 / Shield (Step 1)", "Computer played Crossbow 1 / Step 1 (Crossbow 1): dragon wounded (Armor)", "You drew two cards"];
+export const LOG = ["Computer played Step 1.", "Computer played Crossbow 1: dragon wounded (Armor).", "You drew two cards."];
 
 /** The ids of the cards with these specs, each id used once. */
 export function cardIds(specs) {
@@ -99,7 +99,7 @@ export async function serveWidget() {
 
 /**
  * Opens a page on the scene's device, starts a practice game as the scene's side and stages
- * it (see stage). Returns the page and its browser context.
+ * it (see stage); a scene with `lobby` stays in the lobby. Returns the page and its browser context.
  */
 export async function openScene(browser, url, scene, name = "page") {
     const context = await browser.newContext(scene.device);
@@ -109,6 +109,8 @@ export async function openScene(browser, url, scene, name = "page") {
     await page.goto(url + "?theme=dark&perf");
     await page.waitForFunction(() => window.wyrmBoard && window.wyrmBoard.artDone, null, { timeout: 240000 });
 
+    // a lobby scene shows the screen before any game
+    if (scene.lobby) return { context, page };
     if (scene.side === DWARVES) await page.click("text=The Dwarves", { force: true });
     await page.click("text=Practice", { force: true });
     await page.waitForFunction(() => window.wyrm.curGame() && window.wyrm.curGame().state);

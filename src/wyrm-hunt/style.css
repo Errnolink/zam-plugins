@@ -1342,6 +1342,11 @@ button.lrow.pick:hover {
         0 1px 2px rgba(10, 6, 2, 0.95),
         0 0 6px rgba(10, 6, 2, 0.8);
     pointer-events: none;
+    transition: opacity 0.2s;
+}
+/* the log steps aside while a picked card shows its options, which can rise in front of it */
+.game:has(.hand .choices) .log {
+    opacity: 0;
 }
 .log li {
     opacity: 0.62;
@@ -1351,6 +1356,7 @@ button.lrow.pick:hover {
 }
 .log li::marker {
     color: var(--gilt-hi);
+    font-family: Georgia, "Times New Roman", serif;
 }
 
 /* the actions left this turn: two ember orbs on a paper tab, a third on top with Fury */
@@ -1909,7 +1915,8 @@ button.lrow.pick:hover {
     position: absolute;
     left: 50%;
     bottom: calc(100% + 12px);
-    transform: translateX(-50%);
+    /* centred with translate, so the animations below can use transform freely */
+    translate: -50% 0;
     width: max-content;
     max-width: min(440px, 92vw);
     padding: 8px 16px;
@@ -1931,22 +1938,15 @@ button.lrow.pick:hover {
 @keyframes notice-in {
     from {
         opacity: 0;
-        transform: translate(-50%, 8px) scale(0.96);
-    }
-    to {
-        transform: translate(-50%, 0);
+        transform: translateY(8px) scale(0.96);
     }
 }
 @keyframes notice-shake {
-    from,
-    to {
-        transform: translate(-50%, 0);
-    }
     25% {
-        transform: translate(calc(-50% - 5px), 0);
+        transform: translateX(-5px);
     }
     60% {
-        transform: translate(calc(-50% + 4px), 0);
+        transform: translateX(4px);
     }
 }
 @keyframes notice-out {
@@ -2327,11 +2327,28 @@ button.lrow.pick:hover {
         flex: none;
         height: 46vh;
     }
+    /* each side is a short strip: its text on the left, its picture on the right, fading in
+       behind the text, so the figures stay in view */
+    .side-card img {
+        left: auto;
+        width: 60%;
+        object-position: 50% 40%;
+        mask-image: linear-gradient(90deg, transparent, #000 40%);
+    }
     .side-card .text {
-        padding: 40px 16px 14px;
+        top: 0;
+        right: 36%;
+        justify-content: center;
+        padding: 12px 0 12px 16px;
+        background: none;
+    }
+    .side-card .name {
+        font-size: 30px;
     }
     .side-card .blurb {
         font-size: 15px;
+        line-height: 1.3;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
     }
     .lobby-ledger {
         max-height: none;
@@ -2460,8 +2477,18 @@ button.lrow.pick:hover {
         bottom: calc(var(--cw) * 1.4 + 40px);
         max-width: calc(100vw - 150px);
     }
+    /* while a card shows its options, its Cancel button waits at the right edge, above the
+       deck, so it does not cover the middle of the board */
     .game .tray.choosing {
-        bottom: calc(var(--cw) * 2.5 + 20px);
+        left: auto;
+        right: 10px;
+        bottom: calc(var(--cw) * 2.5 + 32px);
+        translate: none;
+    }
+    .tray.choosing .notice {
+        left: auto;
+        right: 0;
+        translate: none;
     }
     .tray .buttons {
         flex-wrap: wrap;

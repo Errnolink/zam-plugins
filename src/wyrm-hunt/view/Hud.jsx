@@ -306,13 +306,19 @@ export function DwarfLedger() {
     );
 }
 
-/** The last three moves. */
+/** The last three moves. Their numbers are set in the figures' font: the log's own draws a 1 like an i. */
 export function Log() {
     const lines = () => (game().log || []).slice(-3);
     return (
         <Show when={lines().length}>
             <ol class="log">
-                <For each={lines()}>{(line) => <li>{line}</li>}</For>
+                <For each={lines()}>
+                    {(line) => (
+                        <li>
+                            <For each={line.split(/(\d+)/)}>{(part, i) => (i() % 2 ? <span class="num">{part}</span> : part)}</For>
+                        </li>
+                    )}
+                </For>
             </ol>
         </Show>
     );
