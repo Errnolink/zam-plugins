@@ -41,22 +41,22 @@ then copy it to the web server.
 
 ## Working on a widget
 
-    npm run build:widgets   checks widgets/*/widget.html and rewrites the
-                            widgets array in index.json (sha256 and size)
+    pnpm build:widgets   checks widgets/*/widget.html and rewrites the
+                         widgets array in index.json (sha256 and size)
 
 Add `widgets/<id>/widget.html`, run the build, then commit both.
 
 ## Working on a plugin
 
-    npm install
-    npm run check         type-check against zam-api/
-    npm test
-    npm run build:dpdfnet writes plugins/com.zam.dpdfnet and its index.json entry
+    pnpm install
+    pnpm check           type-check against zam-api/
+    pnpm test
+    pnpm build:dpdfnet   writes plugins/com.zam.dpdfnet and its index.json entry
 
 Bump the plugin's version in its build script, build, commit the source and
 the output together, and push. When Zam's plugin API changes, refresh
 zam-api/ from a Zam checkout:
 
-    npm run sync-api -- ../vue_matrix_client
+    pnpm sync-api ../vue_matrix_client
 
 A plugin's `minAppVersion` is the first Zam with every API it uses.

@@ -8,13 +8,13 @@ Zam runs a widget as one self-contained HTML file. This folder is the game's sou
 
 | Command | What it does |
 | --- | --- |
-| `npm run build:wyrm-hunt` | Builds `widgets/com.zam.wyrm-hunt/widget.html` from this folder. |
-| `NOMINIFY=1 npm run build:wyrm-hunt` | Builds with a readable script, for debugging. |
-| `npm run build:wyrm-hunt -- --watch` | Rebuilds on every change to the scripts. Changes to `style.css` or `index.html` need a plain rebuild. |
-| `npm run build:widgets` | Updates `index.json` with the widget's hash and size. Run it before committing. |
-| `npm test` | Runs the repo's tests. |
-| `npm run anim:wyrm-hunt -- sheet <clip> [views]` | Renders a contact sheet of a dragon clip to `_artifacts/anim/` (views: `side`, `front`, `head`, `top`; `FRAMES=n SIZE=px` set the grid). |
-| `npm run anim:wyrm-hunt -- check <clip>` | Lists the clip's faults, worst first: clipping, sinking below the base, sliding feet and jerky joints. |
+| `pnpm build:wyrm-hunt` | Builds `widgets/com.zam.wyrm-hunt/widget.html` from this folder. |
+| `NOMINIFY=1 pnpm build:wyrm-hunt` | Builds with a readable script, for debugging. |
+| `pnpm build:wyrm-hunt --watch` | Rebuilds on every change to the scripts. Changes to `style.css` or `index.html` need a plain rebuild. |
+| `pnpm build:widgets` | Updates `index.json` with the widget's hash and size. Run it before committing. |
+| `pnpm test` | Runs the repo's tests. |
+| `pnpm anim:wyrm-hunt sheet <clip> [views]` | Renders a contact sheet of a dragon clip to `_artifacts/anim/` (views: `side`, `front`, `head`, `top`; `FRAMES=n SIZE=px` set the grid). |
+| `pnpm anim:wyrm-hunt check <clip>` | Lists the clip's faults, worst first: clipping, sinking below the base, sliding feet and jerky joints. |
 
 To try the widget outside Zam, serve the repo (for example `python3 -m http.server` in the repo root) and open `widgets/com.zam.wyrm-hunt/widget.html?theme=dark`. Room games need Zam, but **Practice** works anywhere.
 

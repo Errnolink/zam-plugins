@@ -9,7 +9,7 @@
 //                                            a .dex host + .so files per ABI)
 //
 // and the plugin's entry in index.json. usage, from the repo root:
-//   npm run build:dpdfnet [-- --min-app <version>]
+//   pnpm build:dpdfnet [--min-app <version>]
 // Needs a JDK 11+ (JAVA_HOME) and ANDROID_HOME for the Android host.
 
 import { build } from "esbuild";

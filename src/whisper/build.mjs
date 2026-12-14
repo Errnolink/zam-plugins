@@ -7,7 +7,7 @@
 //                                            the model)
 //
 // and the plugin's entry in index.json. usage, from the repo root:
-//   npm run build:whisper [-- --min-app <version>]
+//   pnpm build:whisper [--min-app <version>]
 
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";

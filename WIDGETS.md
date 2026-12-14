@@ -55,12 +55,12 @@ Widgets published in this repo appear under Settings, Plugins, Widgets, where yo
 ## Add a widget to this repo
 
 1. Create `widgets/<id>/widget.html`, where `<id>` matches the manifest `id`.
-2. Run `npm run build:widgets`. The script checks each manifest (id equals the folder name,
+2. Run `pnpm build:widgets`. The script checks each manifest (id equals the folder name,
    `name` is set, `version` is `x.y.z`, `description` and `author` are set), checks the file
    is at most 10 MB and self-contained, and rewrites the `widgets` array in `index.json`
    with each file's `sha256` and `size`. It also adds the optional `icon` entry when
    `icon.png` exists (see Icon below). It fails and changes nothing if any widget is invalid.
-3. Run `npm test`, then commit the widget file and `index.json` together.
+3. Run `pnpm test`, then commit the widget file and `index.json` together.
 
 Zam fetches the file at a pinned commit and checks its SHA-256 and size against `index.json`,
 so change the file only through the build script.

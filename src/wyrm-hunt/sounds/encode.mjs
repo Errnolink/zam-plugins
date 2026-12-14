@@ -1,9 +1,9 @@
 // Encodes the widget's sounds from the original recordings (see sources.mjs). Needs ffmpeg
 // with libmp3lame and libvorbis.
 //
-//   npm run sounds:wyrm-hunt
+//   pnpm sounds:wyrm-hunt
 //       writes each sound at its chosen codec and bitrate
-//   npm run sounds:wyrm-hunt -- --compare [codec] [sound ...]
+//   pnpm sounds:wyrm-hunt --compare [codec] [sound ...]
 //       encodes the sounds (default: all) at every bitrate of the codec (default: mp3) and
 //       writes a page to listen and pick; paste its choices into sources.mjs, then run
 //       without --compare

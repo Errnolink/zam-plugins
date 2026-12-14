@@ -6,7 +6,7 @@
 //   node src/wyrm-hunt/anim/run.mjs check [clip]          clipping, ground, sliding and jerk faults, worst first (no clip: every clip; env LIMIT=n faults each)
 //   node src/wyrm-hunt/anim/run.mjs viewer                writes the live viewer page and prints its address on the dev server
 //
-// The game build (npm run build:wyrm-hunt) must have run once: it caches the models.
+// The game build (pnpm build:wyrm-hunt) must have run once: it caches the models.
 import { build } from "esbuild";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -23,7 +23,7 @@ mkdirSync(out, { recursive: true });
 function cachedModels() {
     const cache = join(root, "node_modules", ".cache", "zam-plugin-build", "wyrm-hunt");
     const files = existsSync(cache) ? readdirSync(cache).filter((f) => /^assets-.*\.js$/.test(f)) : [];
-    if (!files.length) throw new Error("no cached models: run npm run build:wyrm-hunt once");
+    if (!files.length) throw new Error("no cached models: run pnpm build:wyrm-hunt once");
     files.sort((a, b) => statSync(join(cache, b)).mtimeMs - statSync(join(cache, a)).mtimeMs);
     return readFileSync(join(cache, files[0]), "utf8");
 }

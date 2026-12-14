@@ -50,5 +50,6 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/az4521/zam-plugins"
-  }
+  },
+  "packageManager": "pnpm@12.29.0"
 }

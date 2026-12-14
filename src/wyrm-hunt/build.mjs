@@ -1,7 +1,7 @@
 // Builds the Wyrm Hunt widget from this folder into widgets/com.zam.wyrm-hunt/widget.html.
 //
-//   npm run build:wyrm-hunt            (then npm run build:widgets)
-//   npm run build:wyrm-hunt -- --watch (rebuilds on every change in this folder)
+//   pnpm build:wyrm-hunt         (then pnpm build:widgets)
+//   pnpm build:wyrm-hunt --watch (rebuilds on every change in this folder)
 //
 // Zam runs a widget as one self-contained HTML file, so the build inlines everything:
 // index.html is the page, style.css its styles, and game.js the entry of a script bundle
