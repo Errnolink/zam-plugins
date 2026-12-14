@@ -1,6 +1,6 @@
 // Icons from game-icons.net (CC BY 3.0, authors credited in the rules), drawn in currentColor.
 
-import armor from "./icons/delapouite--spiked-shield.svg";
+import armor from "./icons/delapouite--dragon-shield.svg";
 import back from "./icons/lorc--return-arrow.svg";
 import bite from "./icons/lorc--bestial-fangs.svg";
 import breakfree from "./icons/lorc--wing-cloak.svg";
