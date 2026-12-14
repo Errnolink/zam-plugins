@@ -949,10 +949,17 @@ body:has(.game.ended) #stage canvas.board3d {
     pointer-events: none;
 }
 .topbar .tools {
+    position: relative;
+}
+.tools .tool-list {
     display: flex;
     gap: 7px;
 }
-/* a player's name tag; the one whose turn it is hangs lower, with a gold thread */
+/* the three-dot button shows only on a phone */
+.tools .more {
+    display: none;
+}
+/* a player's name tag; the one whose turn it is has a gold thread under it */
 .player-tag {
     display: flex;
     align-items: center;
@@ -983,10 +990,7 @@ body:has(.game.ended) #stage canvas.board3d {
 }
 .player-tag.idle {
     opacity: 0.82;
-    transform: translateY(-4px) scale(0.94);
-}
-.player-tag.active {
-    transform: translateY(3px);
+    transform: scale(0.94);
 }
 .player-tag.active::after {
     content: "";
@@ -2276,10 +2280,25 @@ button.lrow.pick:hover {
     .lobby-ledger {
         max-height: none;
     }
-    /* game: the tools keep rules and resign; the ledgers share a row under the timer */
-    .topbar .tools .token-btn:nth-child(2),
-    .topbar .tools .token-btn:nth-child(3) {
+    /* game: the tools fold into a column under the three-dot button */
+    .tools .more {
+        display: inline-grid;
+    }
+    .tools .tool-list {
+        position: absolute;
+        right: 0;
+        top: calc(100% + 8px);
+        z-index: 20;
         display: none;
+        flex-direction: column;
+        gap: 8px;
+        padding: 8px;
+        border-radius: 29px;
+        background: rgba(16, 12, 9, 0.72);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+    }
+    .tools.open .tool-list {
+        display: flex;
     }
     .topbar .players {
         gap: 6px;

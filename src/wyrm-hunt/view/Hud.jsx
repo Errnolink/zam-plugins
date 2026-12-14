@@ -1,6 +1,6 @@
 // The game screen's standing pieces: the top bar, the status ribbon, the hunt timer, the two
 // ledgers, the log and the action orbs.
-import { createEffect, createMemo, For, Index, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
 import { ZamWidget } from "../widget-api.js";
 import { AREAS, DWARVES, SIDE_DWARVES, WOUNDS, actorOf, canFury, cardIds, totalWounds } from "../rules.js";
 import { sound } from "../audio.js";
@@ -22,6 +22,9 @@ const game = () => {
     watch();
     return curGame();
 };
+
+/** Three dots in a column, for the phone's tool menu. */
+const MORE_ICON = '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="19" r="2.2" fill="currentColor"/></svg>';
 
 export function TopBar() {
     const model = createMemo(
@@ -47,6 +50,16 @@ export function TopBar() {
         undefined,
         { equals: false },
     );
+    // on a phone the tools fold into a menu behind a three-dot button; a tap elsewhere closes it
+    let tools;
+    const [menuOpen, setMenuOpen] = createSignal(false);
+    onMount(() => {
+        const closeOutside = (e) => {
+            if (menuOpen() && !tools.contains(e.target)) setMenuOpen(false);
+        };
+        document.addEventListener("pointerdown", closeOutside, true);
+        onCleanup(() => document.removeEventListener("pointerdown", closeOutside, true));
+    });
     return (
         <header class="topbar">
             <Token icon="back" title="Back to the games" onClick={closeGame} />
@@ -58,7 +71,7 @@ export function TopBar() {
                             <span class="who">{p.who}</span>
                             <Show when={p.cards !== null}>
                                 <span class="cards" title={p.cards + " cards in hand"}>
-                                    <Icon name="deck" />
+                                    <Icon name="hand" />
                                     <span class="num">{p.cards}</span>
                                 </span>
                             </Show>
@@ -66,7 +79,9 @@ export function TopBar() {
                     )}
                 </For>
             </div>
-            <div class="tools">
+            <div class="tools" classList={{ open: menuOpen() }} ref={tools}>
+                <Token svg={MORE_ICON} title="More" class="more" onClick={() => setMenuOpen(!menuOpen())} />
+                <div class="tool-list">
                 <Token icon="rules" title="Rules" onClick={toggleRules} />
                 <MusicToggle />
                 <SoundToggle />
@@ -76,6 +91,7 @@ export function TopBar() {
                 <Show when={model().canDelete}>
                     <Token icon="delete" title={model().deleteArmed ? "Tap again to delete" : "Delete this game"} class={model().deleteArmed ? "armed" : ""} onClick={deleteGame} />
                 </Show>
+                </div>
             </div>
         </header>
     );

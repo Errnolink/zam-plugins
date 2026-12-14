@@ -36,7 +36,8 @@ const LOG = ["Computer played Step 1 / Shield (Step 1)", "Computer played Crossb
  * Each scene: the device, the side played, the hand, the pieces, and what to show:
  * "hand" (the cards), "card" (the picked card and its options), "page" (the whole screen)
  * or "art" (every baked card picture). `pick` picks that card; `hover` hovers its first option;
- * `pending` is an attack waiting for the player's answer, and `tapHit` blocks its first hit.
+ * `pending` is an attack waiting for the player's answer, and `tapHit` blocks its first hit;
+ * `menu` opens the phone's three-dot menu.
  */
 const SCENES = {
     table: { device: DESKTOP, side: DRAGON, hand: DRAGON_HAND, show: "page" },
@@ -47,6 +48,7 @@ const SCENES = {
     "dwarf-choice": { device: DESKTOP, side: DWARVES, hand: DWARF_HAND, pick: "strike 1/step 1", show: "card" },
     // the dragon breathes fire on the Archer; the dwarves may block with a Shield card
     "phone-block": { device: PHONE, side: DWARVES, hand: DWARF_HAND, pending: { attacker: DRAGON, defender: DWARVES, k: "fire", by: [], hits: [{ target: 0, dmg: 2 }], alloc: [] }, tapHit: true, show: "page" },
+    "phone-menu": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, menu: true, show: "page" },
     "phone-choice": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, pick: "bite 2/move 2", show: "page" },
     art: { device: DESKTOP, side: DRAGON, hand: DRAGON_HAND, show: "art" },
 };
@@ -130,6 +132,10 @@ async function shoot(browser, name, scene) {
         await page.waitForTimeout(600);
     }
     if (process.env.PROBE) console.log(await page.evaluate(process.env.PROBE));
+    if (scene.menu) {
+        await page.click(".tools .more");
+        await page.waitForTimeout(300);
+    }
     if (scene.tapHit) {
         await page.click(".hit");
         await page.waitForTimeout(600);
