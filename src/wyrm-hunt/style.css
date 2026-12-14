@@ -2479,32 +2479,19 @@ button.lrow.pick:hover {
     .tray .prompt .title {
         font-size: 15px;
     }
+    /* the prompt, buttons and attack slips wait under the ledgers, out of the way of the
+       board's middle and the hand. A warning about a tapped card shows just under them */
     .game .tray {
-        bottom: calc(var(--cw) * 1.4 + 40px);
-        max-width: calc(100vw - 150px);
-    }
-    /* while a card shows its options, or the dwarves are being placed, the buttons wait at
-       the right edge above the deck, so they do not cover the middle of the board */
-    .game .tray.choosing,
-    .game .tray.placing {
-        left: auto;
+        top: 184px;
+        bottom: auto;
+        /* spans the screen, so its content is not squeezed into the half right of centre */
+        left: 10px;
         right: 10px;
-        bottom: calc(var(--cw) * 2.5 + 32px);
         translate: none;
-        align-items: flex-end;
     }
-    .game .tray.placing {
-        bottom: calc(var(--cw) * 1.4 + 126px);
-    }
-    .tray.placing .buttons {
-        flex-direction: column;
-        align-items: flex-end;
-    }
-    .tray.choosing .notice,
-    .tray.placing .notice {
-        left: auto;
-        right: 0;
-        translate: none;
+    .tray .notice {
+        top: calc(100% + 10px);
+        bottom: auto;
     }
     .tray .buttons {
         flex-wrap: wrap;
