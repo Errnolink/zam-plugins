@@ -206,7 +206,7 @@ export const CLIP_START_AFTER = { "rear>bite": BITE_FROM_REAR, "rear>biteBlocked
 
 /**
  * Breathing fire: a quick draw back (skipped after an inhale), then the neck thrusts forward
- * and down with the jaws wide (from 0.35 s, when the flames start). It holds there while the
+ * and down with the jaws wide (by 0.44 s; the flames start at 0.35 s and follow the mouth). It holds there while the
  * fire pours out, sweeping its head a little, and settles back.
  */
 export const breathe = {
@@ -215,15 +215,17 @@ export const breathe = {
     loop: false,
     pose(t, rig) {
         const draw = keys(t, [[0, 0], [0.18, 1], [0.32, 0]]);
-        const thrust = keys(t, [[0.18, 0], [0.36, 1], [1.2, 1], [1.6, 0]]);
+        const thrust = keys(t, [[0.16, 0], [0.44, 1], [1.2, 1], [1.6, 0]]);
         const sweep = Math.sin(((t - 0.36) / 0.84) * Math.PI) * keys(t, [[0.36, 0], [0.5, 1], [1.1, 1], [1.2, 0]]);
+        // the thrust brings the head low and forward, the jaws aimed down the line of fire
         stand(rig, {
-            forward: -0.08 * draw + 0.14 * thrust,
-            pitch: 0.14 * draw - 0.08 * thrust,
+            forward: -0.08 * draw + 0.18 * thrust,
+            pitch: 0.14 * draw - 0.16 * thrust,
             breath: 0.8 * draw,
-            neck: [0.04 * sweep, 0.1 * draw - 0.12 * thrust, -0.14 * draw + 0.2 * thrust],
-            head: { pitch: 0.28 * draw + 0.08 * thrust, yaw: 0.08 * sweep },
-            jaw: keys(t, [[0, 0.25], [0.3, 1], [1.2, 1], [1.45, 0]]),
+            neck: [0.04 * sweep, 0.1 * draw - 0.3 * thrust, -0.14 * draw + 0.34 * thrust],
+            rise: -0.2 * thrust,
+            head: { pitch: 0.28 * draw - 0.42 * thrust, yaw: 0.08 * sweep },
+            jaw: keys(t, [[0, 0.25], [0.4, 1], [1.2, 1], [1.45, 0]]),
         });
         rig.tail({ sway: -0.06 * thrust });
     },

@@ -462,6 +462,19 @@ export const DRAGON_LENGTH = 1.95;
 /** How high the dragon's miniature base stands; its feet rest on top of it. */
 export const BASE_HEIGHT = 0.09;
 
+// The tips of the upper and lower jaw, in the space of the bones that carry them (Head001 and
+// Jaw002). The bones end well behind the snout, so these come from the mesh: the skinned
+// vertex furthest forward on each jaw (run.mjs mouth measures them again).
+const UPPER_JAW_TIP = new THREE.Vector3(0, 0.0203, 0.0021);
+const LOWER_JAW_TIP = new THREE.Vector3(-0.0009, 0.0164, -0.0019);
+
+/** Where fire leaves the dragon: between the tips of its jaws, in world space, as the jaws are posed now. */
+export function mouthTip(bones, out = new THREE.Vector3()) {
+    const upper = bones.Head001.localToWorld(UPPER_JAW_TIP.clone());
+    const lower = bones.Jaw002.localToWorld(LOWER_JAW_TIP.clone());
+    return out.copy(upper).add(lower).multiplyScalar(0.5);
+}
+
 /**
  * The game's dragon: recoloured, smooth-shaded, posed like the miniature and scaled to
  * DRAGON_LENGTH, standing on the ground at the origin and facing +Z. `model` is the group

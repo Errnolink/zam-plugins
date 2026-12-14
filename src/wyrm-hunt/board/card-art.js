@@ -2,7 +2,7 @@
 
 import * as THREE from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { DWARF_IDLE, DWARF_PARTS, addHorns, addNetRoll, tuckBeard, assembleDwarf, boundsOf } from "./models.js";
+import { DWARF_IDLE, DWARF_PARTS, addHorns, addNetRoll, tuckBeard, assembleDwarf, boundsOf, mouthTip } from "./models.js";
 import { fireTexture } from "./fire.js";
 
 export const cardArtMethods = {
@@ -85,8 +85,8 @@ export const cardArtMethods = {
         const breathing = () => {
             const d = dragon(0.7, 0.15);
             d.updateMatrixWorld(true);
-            const mouth = d.getObjectByName("Jaw001").getWorldPosition(new THREE.Vector3());
-            return [d, flames(mouth)];
+            const bones = { Head001: d.getObjectByName("Head001"), Jaw002: d.getObjectByName("Jaw002") };
+            return [d, flames(mouthTip(bones))];
         };
         const net = () => {
             const n = this.makeNet();

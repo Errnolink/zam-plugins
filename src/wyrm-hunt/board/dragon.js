@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { turnAngle, yawTowards, smooth, hexCentre } from "./geometry.js";
 import { fireReactions } from "./fire.js";
-import { DWARF_IDLE, buildDragon, miniBase, DWARF_HEIGHT } from "./models.js";
+import { DWARF_IDLE, buildDragon, miniBase, mouthTip, DWARF_HEIGHT } from "./models.js";
 import { bakeClip } from "../anim/bake.js";
 import { BITE_CONTACT, BITE_FROM_REAR, BITE_RELEASE, CLIP_START_AFTER, DRAGON_CLIPS, FALL_IMPACT, FALL_TIME } from "../anim/dragon-clips.js";
 import { dragonStates } from "../anim/dragon-states.js";
@@ -248,8 +248,7 @@ export const dragonMethods = {
     inhaleEmbers(a, B) {
         if (a.t < a.embers) return;
         a.embers = a.t + 0.18;
-        const mouth = (B.Jaw001 || B.Head001).getWorldPosition(new THREE.Vector3());
-        this.sparkBurst(mouth, null, { color: "#ff9a40", count: 3, speed: 0.6, size: 0.14, life: 0.6 });
+        this.sparkBurst(mouthTip(B), null, { color: "#ff9a40", count: 3, speed: 0.6, size: 0.14, life: 0.6 });
     },
 
     /**
@@ -398,11 +397,10 @@ export const dragonMethods = {
             if (reactions[k] !== "hit") blockers.push({ pos: x.d.figure.position, duck: reactions[k] === "duck" });
         });
         this.later(start, () => {
-            const mouth = D.bones.Jaw001 || D.bones.Head001;
-            const from = mouth.getWorldPosition(new THREE.Vector3());
             const to = far.clone();
             to.y = 0.4;
-            this.fire.start(from, to, blockers);
+            // the flames keep leaving the mouth as the head moves while it breathes out
+            this.fire.start(() => mouthTip(D.bones), to, blockers);
         });
         // the flame front travels the burst's length in about 0.6 s (see FireBurst.tick)
         let last = start;
