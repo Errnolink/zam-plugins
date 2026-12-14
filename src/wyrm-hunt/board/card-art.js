@@ -103,17 +103,21 @@ export const cardArtMethods = {
         };
 
         // each shot: what to show, where the camera looks from, and { air: true } for a figure
-        // high above the ground. The dwarves' poses follow the original cards: an axe raised
-        // overhead, a crossbow aimed, a dwarf crouched behind his shield.
+        // high above the ground or { close: true } for a close-up of the jaws. A card shows the
+        // picture of its first option, so each picture must also suit the options it shares
+        // cards with. The dwarves' poses follow the original cards: an axe raised overhead, a
+        // crossbow aimed, a dwarf crouched behind his shield.
         const shots = {
             side0: [() => [dragon("roar", 0.9)], [0.55, 0.25, 1]],
             side1: [() => [dwarf(0, DWARF_IDLE[0], 0.2, -1.5, 0.25), dwarf(1, "Idle", 0.5, 0, 0), dwarf(2, "Idle", 0.7, 1.5, -0.25)], [0.15, 0.15, 1]],
             move: [() => [dragon("land", 0.3)], [1, 0.3, 0.6]],
             flight: [() => [dragon("fly", 0.1)], [0.45, -0.05, 1], { air: true }],
-            bite: [() => [dragon("bite", 0.38)], [0.8, 0.15, 1], { close: true }],
+            // seen from above the head, so its eye shows open
+            bite: [() => [dragon("bite", 0.38)], [1, 0.45, 0.6], { close: true }],
             fire: [breathing, [1, 0.25, 0.7]],
             guard: [() => [dragon("guard", 0.6)], [0.35, 0.2, 1]],
-            step: [() => [dwarf(0, "Walking_A", 0.3)], [0.6, 0.25, 1]],
+            // Step shares its cards with Shield and Strike: the Warden, with shield and axe, steps forward
+            step: [() => [dwarf(1, "Walking_A", 0.3)], [0.6, 0.25, 1]],
             march: [() => [dwarf(1, "Walking_A", 0.1, -1.4), dwarf(0, "Walking_A", 0.5, 0), dwarf(2, "Walking_A", 0.8, 1.4)], [0.5, 0.2, 1]],
             strike: [() => [dwarf(1, "1H_Melee_Attack_Chop", 0.28)], [0.6, -0.05, 1]],
             rally: [() => [dwarf(1, "1H_Melee_Attack_Chop", 0.4, -0.9, 0.3), dwarf(2, "Dualwield_Melee_Attack_Chop", 0.45, 0.9, -0.3)], [0.3, 0.2, 1]],
