@@ -1524,12 +1524,13 @@ button.lrow.pick:hover {
     filter: grayscale(1);
 }
 /* the cost: one ember orb is one action; a hollow ring means the card is free */
+/* the cost sits in the frame's top left corner, just over its edge */
 .card .cost {
     position: absolute;
-    left: -0.45em;
-    top: -0.45em;
+    left: 0.15em;
+    top: 0.15em;
     z-index: 2;
-    --size: 2em;
+    --size: 1.6em;
 }
 .card.dim {
     cursor: not-allowed;
