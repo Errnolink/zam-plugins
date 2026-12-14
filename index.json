@@ -167,16 +167,16 @@
         {
             "id": "com.zam.pizza-panic",
             "name": "Pizza Panic",
-            "version": "1.0.6",
+            "version": "1.0.7",
             "description": "Multiplayer pizza counter for up to eight chefs: paint the sauce, drag the cheese and toppings onto the pizzas and ship them from the lead slot, with the Tarantella Napoletana looping in the background, in a timed round or a speeding-up survival shift.",
             "author": "Zam",
             "path": "widgets/com.zam.pizza-panic/widget.html",
-            "sha256": "e197fd4cfc3359dcd1175f9f6d38e3c9a2d556bef942c9c534d452bb2bc505f1",
-            "size": 823912,
+            "sha256": "019f02abf03879eee49bc206e33cb4684a77de3442d844b7441f56b92d1aa09b",
+            "size": 891615,
             "icon": {
                 "path": "widgets/com.zam.pizza-panic/icon.png",
-                "sha256": "a04a5cd4b9a042beb7a16cd3f461019c7155b4637d585252ea7c7a77e067979e",
-                "size": 17219
+                "sha256": "5a23d55555bf5a3123447e5db04992826cceb5fc983fed3b4fe3c4f26cf87efc",
+                "size": 53083
             }
         },
         {

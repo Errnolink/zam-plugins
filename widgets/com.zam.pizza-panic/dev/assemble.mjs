@@ -45,7 +45,6 @@ const out =
 mkdirSync("widgets/com.zam.pizza-panic", { recursive: true });
 writeFileSync("widgets/com.zam.pizza-panic/widget.html", out);
 copyFileSync(DEV + "icon.png", "widgets/com.zam.pizza-panic/icon.png");
-copyFileSync(DEV + "icon.svg", "widgets/com.zam.pizza-panic/icon.svg");
 writeFileSync(DEV + "check-main.js", sfx + "\n" + client + "\n" + game);
 
 if (out.includes("\u2014")) throw new Error("em dash in the widget");

@@ -420,6 +420,7 @@
                 if (net.g.mode !== "survival") return;
                 const v = beltSpeed(levelOf(st, Math.max(0, elapsed())));
                 for (const p of st.pizzas) p.x += v * dt;
+                beltPos += v * dt;
                 for (let i = st.pizzas.length - 1; i >= 0; i--) {
                     const p = st.pizzas[i];
                     // an unfinished pizza is lost only once it has fully left the screen
@@ -1576,6 +1577,7 @@
             };
             let hits = [];
             let hudAt = 0;
+            let beltPos = 0; // how far the belt surface has travelled, in world units
             function resize() {
                 const r = $("stage").getBoundingClientRect();
                 const dpr = window.devicePixelRatio || 1;
@@ -2436,9 +2438,9 @@
                 ctx.clip();
                 ctx.fillStyle = T.beltDeep;
                 ctx.fillRect(ext.l, top, span, bot - top);
-                // plates slide with the same motion the old lines had
+                // plates travel with the pizzas: beltPos only moves when they do
                 const PITCH = 46;
-                const off = ((el / 14) % PITCH + PITCH) % PITCH;
+                const off = ((beltPos % PITCH) + PITCH) % PITCH;
                 for (let x = ext.l - PITCH + off; x < ext.r + PITCH; x += PITCH) {
                     const x0 = x + 2;
                     const x1 = x + PITCH - 3;
@@ -2587,11 +2589,14 @@
                 const readyAt = st ? st.pizzas.map((p) => isDone(p)) : [];
                 const nowFx = performance.now();
                 const smooth = 1 - Math.exp(-9 * ((dt || 16) / 1000));
+                const moved = [];
                 for (const row of rows) {
                     if (spectating && !survival) row.x = SLOT_X[Math.max(0, Math.min(SLOT_X.length - 1, MAX_TICKETS - rows.length + row.i))];
                     else if (!spectating && !survival && st.pizzas[row.i]) {
                         const target = SLOT_X[Math.min(st.pizzas[row.i].slot, SLOT_X.length - 1)];
-                        row.x += (target - row.x) * smooth;
+                        const step = (target - row.x) * smooth;
+                        if (step > 0.01) moved.push(step);
+                        row.x += step;
                         st.pizzas[row.i].x = row.x;
                     }
                     drawPizza(row.x, PIZZA_Y, PIZZA_R, row.sauce, row.cheese, row.counts, T, row.cov);
@@ -2620,6 +2625,14 @@
                     }
                     if (!spectating && canPlay()) hits.push({ x: row.x - PIZZA_R - 8, y: PIZZA_Y - PIZZA_R - 8, w: PIZZA_R * 2 + 16, h: PIZZA_R * 2 + 16, kind: "pizza", id: row.i });
                 }
+
+                // a round's belt runs only while its pizzas slide to their slots, at their pace
+                if (moved.length) {
+                    moved.sort((a, b) => a - b);
+                    beltPos += moved[moved.length >> 1];
+                }
+                // a watched survival belt runs at the watched chef's speed while they cook
+                if (spectating && survival && spect.data && !spect.data.out && g && g.phase === "play") beltPos += beltSpeed(spect.data.lvl) * (dt || 16);
 
                 // ---- Effects ----
                 if (st) {
