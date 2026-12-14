@@ -36,10 +36,10 @@ const NET_FLIGHT = 0.5;
 const DWARF_ATTACKS = new Set(["strike", "crossbow", "rally"]);
 // how far two fingers may slide the view from the board's centre, in world units (a hex is about 1.7 across)
 const PAN_LIMIT = 2.6;
-// how far the picture shifts, as a share of the screen's height: down on a tall screen, below
-// the HUD, and up on a wide one, above the hand
+// how far the picture shifts down, as a share of the screen's height, so the board clears the
+// status and hunt timer at the top. A tall screen has more HUD above the board.
 const PORTRAIT_SHIFT = 0.07;
-const LANDSCAPE_SHIFT = 0.03;
+const LANDSCAPE_SHIFT = 0.02;
 
 /**
  * Creates the board inside `stage` and resolves once the models are loaded.
@@ -546,9 +546,8 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         this.canvas.style.height = h + "px";
         const aspect = w / h;
         this.camera.aspect = aspect;
-        // the camera turns around the middle hex's centre; the picture shifts instead, so the
-        // board clears the HUD: down on a tall screen, up a little above the hand on a wide one
-        const shift = aspect < 0.8 ? -PORTRAIT_SHIFT : LANDSCAPE_SHIFT;
+        // the camera turns around the middle hex's centre; the picture shifts instead
+        const shift = aspect < 0.8 ? -PORTRAIT_SHIFT : -LANDSCAPE_SHIFT;
         this.camera.setViewOffset(w, h, 0, h * shift, w, h);
         this.camera.updateProjectionMatrix();
         // the first fit keeps the whole board in view; later the player's camera stays put
@@ -557,7 +556,7 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         const fitHeight = 7.8;
         const tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
         // a wide screen keeps the status and timer above the board and the hand below it, so it stands farther back
-        const margin = portrait ? 1.2 : 1.34;
+        const margin = portrait ? 1.2 : 1.44;
         const dist = Math.max(fitHeight / 2 / tan, fitWidth / 2 / (tan * aspect)) * margin;
         this.controls.minDistance = dist * 0.4;
         this.controls.maxDistance = dist * 1.35;
