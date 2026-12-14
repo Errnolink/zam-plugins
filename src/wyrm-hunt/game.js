@@ -67,6 +67,13 @@ Sfx.define({
     swipe(o) {
         Sfx.noise({ f: 600, f2: 2600, q: 0.8, d: 0.45, a: 0.12, v: 0.13 * o.v });
     },
+    // the hunt timer burns down: four quick crackles of a fuse
+    crackle(o) {
+        for (let i = 0; i < 4; i++) {
+            const at = (i * 45 + Math.random() * 30) / 1000;
+            Sfx.noise({ f: 5000, f2: 3000, q: 3, d: 0.02, a: 0.002, at, v: 0.09 * o.v });
+        }
+    },
 });
 
 /* ---- the board: hover lights hexes, a tap picks; a drag turns the camera ---------------------- */

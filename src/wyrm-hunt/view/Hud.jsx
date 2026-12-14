@@ -4,6 +4,7 @@ import { createEffect, createMemo, For, Index, Show } from "solid-js";
 import { ZamWidget } from "../widget-api.js";
 import { AREAS, DWARVES, SIDE_DWARVES, WOUNDS, actorOf, canFury, cardIds, totalWounds } from "../rules.js";
 import { sound } from "../audio.js";
+import { Sfx } from "../sfx.js";
 import { deleteGame, resign } from "../ui/actions.js";
 import { pickArea } from "../ui/choices.js";
 import { nameOf } from "../ui/members.js";
@@ -122,7 +123,7 @@ export function HuntTimer() {
         const st = game().state;
         if (!st) return null;
         const n = st.decks[SIDE_DWARVES].length + st.hands[SIDE_DWARVES].length;
-        if (last > n) sound("tick", { v: 0.5 });
+        if (last > n) Sfx.play("crackle");
         last = n;
         return n;
     });

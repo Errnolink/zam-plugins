@@ -2255,13 +2255,27 @@ button.lrow.pick:hover {
     .hit {
         width: 104px;
     }
-    /* at phone size the option names would be too small to read: icon seal and value only */
-    .card .opt {
-        grid-template-columns: auto auto;
-        justify-content: center;
+    /* at phone size the card's own scale makes the options too small to read: they get a
+       fixed size, and the name and value take the seal's room */
+    .card .text {
+        padding: 2px 6px;
+        font-size: 11px;
     }
-    .card .opt .name {
+    .card .opt {
+        grid-template-columns: 1fr auto;
+        column-gap: 4px;
+    }
+    .card .opt .wax {
         display: none;
+    }
+    .card .opt .name,
+    .card .text.single .opt .name {
+        font-size: 12px;
+        white-space: nowrap;
+    }
+    .card .opt .val,
+    .card .text.single .opt .val {
+        font-size: 15px;
     }
 }
 
