@@ -264,7 +264,7 @@ function chromiumPath() {
     const dirs = existsSync(base) ? readdirSync(base).filter((d) => /^chromium-\d+$/.test(d)) : [];
     dirs.sort((a, b) => Number(b.split("-")[1]) - Number(a.split("-")[1]));
     const executable = dirs.map((d) => join(base, d, "chrome-linux64", "chrome")).find(existsSync);
-    if (!executable) throw new Error("no Playwright Chromium in ~/.cache/ms-playwright: run npx playwright-core install chromium");
+    if (!executable) throw new Error("no Playwright Chromium in ~/.cache/ms-playwright: run pnpm exec playwright-core install chromium");
     return executable;
 }
 
@@ -335,22 +335,4 @@ describe("packed data in a real browser", () => {
 
         expect(seen).toEqual([{ request: "capabilities" }]);
     }, 30_000);
-});
-
-describe("packScript", () => {
-    it("moves the licence notices out of the packed code into a readable block beside it", async () => {
-        const notice = "/*! three.js | MIT License */";
-
-        const html = await packScript(`${notice}\nwindow.x = 1;`);
-
-        const packedText = html.match(/id="packed-script">([^<]*)<\/script>/)[1];
-        const packedLength = Number(html.match(/\.textContent,(\d+)\)/)[1]);
-        const code = gunzipSync(decodeText(packedText, packedLength)).toString();
-        expect(html).toContain(`<script type="text/plain" id="third-party-licenses">\n${notice}\n</script>`);
-        expect(code).toBe("\nwindow.x = 1;");
-    });
-
-    it("refuses licence notices that would close their script block", async () => {
-        await expect(packScript("/*! evil </script> */ window.x = 1;")).rejects.toThrow(/licence notices contain <\/script/);
-    });
 });

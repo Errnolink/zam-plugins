@@ -1245,8 +1245,25 @@ select {
 .rule-card li + li {
     margin-top: 5px;
 }
-.rule-card.credits ul {
+.rule-card.credits {
     font-size: 13px;
+}
+.rule-card.credits ul {
+    font-size: inherit;
+}
+.rule-card.credits a {
+    color: #6a1b10;
+}
+.rule-card.credits summary {
+    margin-top: 8px;
+    cursor: pointer;
+    font-weight: 700;
+}
+.rule-card.credits pre {
+    max-height: 240px;
+    overflow: auto;
+    font-size: 10px;
+    white-space: pre-wrap;
 }
 @keyframes rule-rise {
     from {

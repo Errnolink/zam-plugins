@@ -30,6 +30,7 @@ import { MeshoptEncoder } from "meshoptimizer";
 import { minify as swcMinify } from "@swc/core";
 import { transform as transformCss } from "lightningcss";
 import { optimize as optimizeSvg } from "svgo";
+import { collectCredits, creditsHtml, creditsMarkdown, packagePath } from "./attribution.mjs";
 import { gzipSmallest, packScript } from "./pack.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -185,6 +186,13 @@ async function buildScenery(io) {
     return io.writeBinary(await compress(doc));
 }
 
+/** The addresses of the model files the build downloads, for the credits. Textures and buffers come from the same folders. */
+function modelSources() {
+    const characters = Object.keys(CHARACTER_PARTS).map((name) => `${ADVENTURERS}/${name}.glb`);
+    const scenery = Object.entries(SCENERY).flatMap(([folder, names]) => names.map((name) => `${HEXAGONS}/${folder}/${name}.gltf`));
+    return [DRAGON.url, ...characters, ...scenery];
+}
+
 /** The compressed models as a JS module of base64 strings, cached until this file changes. */
 async function assetModule() {
     const key = createHash("sha256").update(readFileSync(fileURLToPath(import.meta.url))).digest("hex").slice(0, 16);
@@ -215,13 +223,17 @@ async function assetModule() {
 
 const models = await assetModule();
 const options = {
-    entryPoints: [join(here, "game.js")],
+    entryPoints: ["game.js"],
+    absWorkingDir: here,
     bundle: true,
     write: false,
     format: "iife",
     // swc minifies the bundle in writeWidget
     minify: false,
-    legalComments: "inline",
+    // the licences of bundled code reach the widget through the credits (see credits.mjs)
+    legalComments: "none",
+    // lists the bundled files, to check that the credits cover them
+    metafile: true,
     target: "es2020",
     loader: { ".woff2": "dataurl", ".png": "dataurl", ".jpg": "dataurl", ".mp3": "dataurl", ".ogg": "dataurl" },
     plugins: [
@@ -247,7 +259,7 @@ const options = {
             setup(b) {
                 b.onEnd(async (result) => {
                     if (result.errors.length) return;
-                    await writeWidget(result.outputFiles[0].text);
+                    await writeWidget(result.outputFiles[0].text, Object.keys(result.metafile.inputs));
                 });
             },
         },
@@ -255,19 +267,33 @@ const options = {
 };
 
 /**
- * Puts the page, its styles and the script bundle together into widget.html.
+ * Puts the page, its styles, the credits and the script bundle together into widget.html, and
+ * writes CREDITS.md.
  *
  * The page's markup and styles travel inside the packed script, which compresses them about
  * fivefold. The script adds them before its own code runs; until then the body is empty.
+ *
+ * @param {string} bundle
+ * @param {string[]} inputs the bundled files, relative to this folder
  */
-async function writeWidget(bundle) {
+async function writeWidget(bundle, inputs) {
     // url("font:<package path>") in the styles becomes the font file as a data URL
-    const source = readFileSync(join(here, "style.css"), "utf8").replace(
-        /url\("font:([^"]+)"\)/g,
-        (_, path) => `url("data:font/woff2;base64,${readFileSync(join(root, "node_modules", path)).toString("base64")}")`,
-    );
+    const fonts = [];
+    const source = readFileSync(join(here, "style.css"), "utf8").replace(/url\("font:([^"]+)"\)/g, (_, path) => {
+        fonts.push(path);
+        return `url("data:font/woff2;base64,${readFileSync(join(root, "node_modules", path)).toString("base64")}")`;
+    });
     const css = transformCss({ code: Buffer.from(source), filename: "style.css", minify: true }).code.toString();
-    const page = minifyPage(readFileSync(join(here, "index.html"), "utf8"));
+
+    const files = inputs.filter((path) => !path.startsWith("wyrm-assets:"));
+    const credits = collectCredits({
+        local: files.filter((path) => packagePath(path) === null),
+        packages: [...files.map(packagePath).filter(Boolean), ...fonts],
+        downloads: modelSources(),
+    });
+    writeFileSync(join(here, "CREDITS.md"), creditsMarkdown(credits));
+    // after minifyPage, which would strip the indentation of the licence texts
+    const page = minifyPage(readFileSync(join(here, "index.html"), "utf8")).replace("<!-- build:credits -->", () => creditsHtml(credits));
 
     let html;
     if (process.env.NOMINIFY) {
@@ -283,7 +309,7 @@ async function writeWidget(bundle) {
     }
 
     writeFileSync(widgetFile, html);
-    console.log(`widget.html: ${(Buffer.byteLength(html) / 1024).toFixed(0)} KB`);
+    console.log(`widget.html: ${(Buffer.byteLength(html) / 1024).toFixed(1)} KB`);
 }
 
 /** Minifies the bundle with swc, which compresses a few per cent smaller than esbuild's minifier. */
@@ -292,8 +318,7 @@ async function minifyScript(code) {
         ecma: 2020,
         compress: { passes: 3 },
         mangle: true,
-        // keeps the licence notices for packScript to collect
-        format: { comments: "some" },
+        format: { comments: false },
     });
     return result.code;
 }

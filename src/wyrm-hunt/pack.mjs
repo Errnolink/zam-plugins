@@ -114,8 +114,7 @@ export function decodeText(text, length) {
 
 /**
  * The script, gzipped and inlined as text (see encodeText), with a small loader that unpacks
- * it with the browser's DecompressionStream and runs it. The licence notices of the bundled
- * libraries move out of the script into a readable plain-text block beside it.
+ * it with the browser's DecompressionStream and runs it.
  *
  * Unpacking finishes after the iframe's load event, and Zam sends its first widget API
  * request (`capabilities`) on that event. The loader keeps every message that arrives while
@@ -126,11 +125,7 @@ export function decodeText(text, length) {
  * @returns {Promise<string>} HTML for the page's body
  */
 export async function packScript(code) {
-    // minifiers keep comments that start with /*! or mention @license or @preserve
-    const legal = /\/\*!(?:(?!\*\/)[\s\S])*\*\/|\/\*(?:(?!\*\/)[\s\S])*?@(?:license|preserve)(?:(?!\*\/)[\s\S])*\*\//g;
-    const notices = [...new Set(code.match(legal) || [])].join("\n");
-    if (notices.includes("</script")) throw new Error("licence notices contain </script");
-    const packed = await gzipSmallest(Buffer.from(code.replace(legal, "")));
+    const packed = await gzipSmallest(Buffer.from(code));
     const loader = `(async () => {
         const queued = [];
         const keep = (e) => queued.push(e);
@@ -145,8 +140,5 @@ export async function packScript(code) {
         for (const e of queued) dispatchEvent(new MessageEvent("message", { data: e.data, origin: e.origin, source: e.source, ports: [...e.ports] }));
     })();`;
     const minified = transformSync(loader, { minify: true, target: "es2020" }).code.trim();
-    return (
-        `<script type="text/plain" id="third-party-licenses">\n${notices}\n</script>` +
-        `<script type="text/plain" id="packed-script">${encodeText(packed)}</script><script>${minified}</script>`
-    );
+    return `<script type="text/plain" id="packed-script">${encodeText(packed)}</script><script>${minified}</script>`;
 }

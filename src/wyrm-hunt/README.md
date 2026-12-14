@@ -39,18 +39,19 @@ The first build downloads the models into `node_modules/.cache/zam-plugin-build/
 | `icons.js`, `icons/` | Icons used in the HUD and on cards. |
 | `sfx.js`, `widget-api.js` | Sound effects and the Matrix widget API client shared by Zam's widgets. |
 | `build.mjs` | Downloads, trims and compresses the models, then bundles everything into the widget. |
+| `credits.mjs` | Every third-party asset, library and font in the widget, with its licence. |
+| `attribution.mjs` | Checks the widget's files against `credits.mjs` and generates the credits. |
 
 ## Credits
 
-| Asset | Author | Licence |
-| --- | --- | --- |
-| Dwarves (Adventurers Character Pack), valley tiles and scenery (Medieval Hexagon Pack) | Kay Lousberg, [kaylousberg.com](https://kaylousberg.com) | CC0 |
-| Dragon ("Dragon Rigged", recoloured and reposed) | na3ee1, [poly.pizza/m/WIOTISRjeX](https://poly.pizza/m/WIOTISRjeX) | CC BY 3.0 |
-| Icons | Lorc, Delapouite, Skoll, Carl Olsen, faithtoken ([game-icons.net](https://game-icons.net)) | CC BY 3.0 |
-| UI sounds (Casino, RPG, Interface and UI audio packs, converted to MP3 in `sounds/`) | Kenney, [kenney.nl](https://kenney.nl) | CC0 |
-| Music: "The Bard's Tale" (lobby), "Medieval: Battle" (game) | RandomMind, [opengameart.org/users/randommind](https://opengameart.org/users/randommind) | CC0 |
-| Almendra font | Ana Sanfelippo | SIL Open Font License 1.1 |
-| three.js, postprocessing, three-mesh-bvh | their authors | MIT |
-| robot3 | Matthew Phillips | BSD 2-Clause |
+[CREDITS.md](CREDITS.md) lists the art, sounds, music, code and fonts the widget uses, with their authors and licences.
+
+All of it comes from `credits.mjs`. Each build checks that every file in the widget has an entry there and fails if one does not. From those entries it generates CREDITS.md and the Credits card in the game's rules:
+
+- Assets whose licence requires attribution (CC BY) get a full credit: title, author, source, licence and changes.
+- Assets that need no attribution (CC0) are still listed, with their source and licence.
+- Libraries and fonts sit under "Code and fonts", together with their full licence texts. These come from each package's LICENSE file.
+
+To add an asset, add an entry to `ASSETS` with the patterns of its files. To add a library or font, add its package name to `SOFTWARE`. Removing a file from the widget drops its credit; the build warns about the leftover entry.
 
 The rules follow a published board game about a dragon and three dwarves. The widget uses none of that game's art or names.

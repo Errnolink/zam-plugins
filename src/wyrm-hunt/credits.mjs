@@ -1,0 +1,108 @@
+// Everything in the widget that someone else made, with its licence. The build reads this file:
+// it fails when the widget contains a file that no entry here covers, and generates the
+// in-game credits (Rules > Credits) and CREDITS.md from it. An entry whose files the widget no
+// longer uses is left out of both, with a warning.
+//
+// `files` are glob patterns (`*` within a folder, `**` across folders, `{a,b}` either). They
+// match repo paths ("icons/lorc--drop.svg"), paths inside a package ("three/build/three.module.js")
+// and the URLs build.mjs downloads models from.
+
+/**
+ * Licences by SPDX id. Assets under a licence with `attribution: true` get a full credit
+ * (title, author, source, licence and changes) at the top of the in-game credits.
+ *
+ * @type {Record<string, { name: string, url: string, attribution: boolean }>}
+ */
+export const LICENSES = {
+    "CC0-1.0": { name: "CC0 1.0", url: "https://creativecommons.org/publicdomain/zero/1.0/", attribution: false },
+    "CC-BY-3.0": { name: "CC BY 3.0", url: "https://creativecommons.org/licenses/by/3.0/", attribution: true },
+    "CC-BY-4.0": { name: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/", attribution: true },
+};
+
+/**
+ * Art, models, sounds and music.
+ *
+ * `use` says what the asset is in the game, `changes` what we changed (CC BY asks for it).
+ * `authors` instead of `author` maps the prefix of each file name ("lorc--drop.svg") to an
+ * author, so the credit names only the authors whose files the widget uses.
+ *
+ * @type {Record<string, { use: string, title: string, author?: string, authors?: Record<string, string>, url: string, license: keyof typeof LICENSES, changes?: string, files: string[] }>}
+ */
+export const ASSETS = {
+    dragon: {
+        use: "Dragon",
+        title: "Dragon Rigged",
+        author: "na3ee1",
+        url: "https://poly.pizza/m/WIOTISRjeX",
+        license: "CC-BY-3.0",
+        changes: "recoloured and reposed",
+        files: ["https://static.poly.pizza/7523af18-fbad-4f98-a1e4-e88a8dacd4ff.glb"],
+    },
+    icons: {
+        use: "Icons",
+        title: "game-icons.net",
+        authors: { lorc: "Lorc", delapouite: "Delapouite", skoll: "Skoll", "carl-olsen": "Carl Olsen", faithtoken: "faithtoken" },
+        url: "https://game-icons.net",
+        license: "CC-BY-3.0",
+        changes: "recoloured",
+        files: ["icons/*.svg"],
+    },
+    adventurers: {
+        use: "Dwarves",
+        title: "KayKit Adventurers Character Pack",
+        author: "Kay Lousberg",
+        url: "https://kaylousberg.com",
+        license: "CC0-1.0",
+        files: ["https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/**"],
+    },
+    hexagons: {
+        use: "Valley tiles and scenery",
+        title: "KayKit Medieval Hexagon Pack",
+        author: "Kay Lousberg",
+        url: "https://kaylousberg.com",
+        license: "CC0-1.0",
+        files: ["https://raw.githubusercontent.com/KayKit-Game-Assets/KayKit-Medieval-Hexagon-Pack-1.0/**"],
+    },
+    kenney: {
+        use: "UI sounds",
+        title: "Casino Audio, RPG Audio, UI Audio and Interface Sounds",
+        author: "Kenney",
+        url: "https://kenney.nl",
+        license: "CC0-1.0",
+        files: ["sounds/{hover,pick,unpick,lock,draw,click,pop,tick,stamp,book-open,book-close,page,spend}.mp3"],
+    },
+    "music-menu": {
+        use: "Lobby music",
+        title: "The Bard's Tale",
+        author: "RandomMind",
+        url: "https://opengameart.org/users/randommind",
+        license: "CC0-1.0",
+        files: ["sounds/music-menu.mp3"],
+    },
+    "music-game": {
+        use: "Game music",
+        title: "Medieval: Battle",
+        author: "RandomMind",
+        url: "https://opengameart.org/users/randommind",
+        license: "CC0-1.0",
+        files: ["sounds/music-game.mp3"],
+    },
+};
+
+/**
+ * Code and fonts from npm packages. Name, author, licence and link come from the package's
+ * package.json, the licence text from its LICENSE file; the fields here override them.
+ * `files` defaults to every file of the package.
+ *
+ * @type {Record<string, { use: string, name?: string, author?: string, license?: string, url?: string, licenseFile?: string, files?: string[] }>}
+ */
+export const SOFTWARE = {
+    three: { use: "3D rendering", name: "three.js", author: "three.js authors" },
+    postprocessing: { use: "Screen effects" },
+    "three-mesh-bvh": { use: "Fast ray casting" },
+    robot3: { use: "Turn state machine", licenseFile: "licenses/robot3.txt" },
+    // three.js ships meshoptimizer's decoder in its examples folder
+    meshoptimizer: { use: "Model decompression", files: ["three/examples/jsm/libs/meshopt_decoder.module.js"] },
+    "@fontsource/almendra": { use: "Font", name: "Almendra", author: "Ana Sanfelippo" },
+    "@fontsource/almendra-sc": { use: "Font", name: "Almendra SC", author: "Ana Sanfelippo" },
+};
