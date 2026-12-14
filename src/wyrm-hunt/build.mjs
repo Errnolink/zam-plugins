@@ -19,6 +19,8 @@
 // NOMINIFY=1 keeps the script, styles and page readable and unpacked, for debugging.
 
 import { build, context } from "esbuild";
+import { transformAsync } from "@babel/core";
+import solidPreset from "babel-preset-solid";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -237,6 +239,17 @@ const options = {
     target: "es2020",
     loader: { ".woff2": "dataurl", ".png": "dataurl", ".jpg": "dataurl", ".mp3": "dataurl", ".ogg": "dataurl" },
     plugins: [
+        {
+            // the UI is written in SolidJS: its JSX compiles to plain DOM code with babel-preset-solid
+            name: "solid-jsx",
+            setup(b) {
+                b.onLoad({ filter: /\.jsx$/ }, async (args) => {
+                    const source = readFileSync(args.path, "utf8");
+                    const out = await transformAsync(source, { filename: args.path, presets: [[solidPreset, { generate: "dom" }]], babelrc: false, configFile: false });
+                    return { contents: out.code, loader: "js" };
+                });
+            },
+        },
         {
             name: "minify-svg",
             setup(b) {

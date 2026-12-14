@@ -1,0 +1,122 @@
+// What the interface's buttons do outside of picking a play: starting, joining, resigning,
+// deleting and replaying games. Taps that pick a play live in choices.js.
+import { flash, hideEnding, refreshView, showLobbyNote } from "../view/store.js";
+import { addMention } from "./host.js";
+import { nameOf } from "./members.js";
+import { joinGame, newGame, sendGameEvent } from "./moves.js";
+import { newPractice } from "./practice.js";
+import { deleteGroup, dropGame, redactMine } from "./redact.js";
+import { ingest, mergeRematches, seatOf } from "./room.js";
+import { closeGame, curGame, openGame, refresh } from "./screens.js";
+import { EVENT_TYPE, games, me, view } from "./state.js";
+
+/** Starts a game against the computer on this device. */
+export function startPractice(side, level) {
+    openGame(newPractice(side, level));
+}
+
+/** Challenges the room: posts a new game for anyone to join, and opens it. */
+export async function startRoomGame(side) {
+    const gid = await newGame(null, null, side);
+    if (gid) openGame(gid);
+}
+
+export async function joinOpenGame() {
+    const g = curGame();
+    if (!g) return;
+    try {
+        await joinGame(g);
+    } catch (e) {
+        flash("Could not join this game.");
+    }
+}
+
+/**
+ * A button that needs a second tap within three seconds (resign, delete): the first tap
+ * arms it, the second does the thing.
+ */
+function armed(key) {
+    if (view[key]) {
+        view[key] = false;
+        return true;
+    }
+    view[key] = true;
+    refreshView();
+    setTimeout(() => {
+        view[key] = false;
+        refreshView();
+    }, 3000);
+    return false;
+}
+
+export async function resign() {
+    const g = curGame();
+    if (!g || !armed("resignArmed")) return;
+    if (g.local) {
+        clearTimeout(g.botTimer);
+        g.resignedBy = seatOf(g, me);
+        g.state = Object.assign({}, g.state, { winner: 1 - g.resignedBy });
+        refresh();
+        return;
+    }
+    const other = g.players[1 - seatOf(g, me)];
+    const content = { v: 1, kind: "resign", game: g.gid };
+    addMention(content, other, nameOf(me) + " resigned your Wyrm Hunt game.");
+    try {
+        const r = await sendGameEvent(content);
+        ingest({ type: EVENT_TYPE, sender: me, content, event_id: r && r.event_id, origin_server_ts: Date.now() }, false);
+        refresh();
+    } catch (e) {
+        flash("Could not reach the room.");
+    }
+}
+
+/** Another game with the same players: a new practice game, or a rematch posted to the room. */
+export async function rematch(side) {
+    const g = curGame();
+    if (!g) return;
+    if (g.local) {
+        openGame(newPractice(seatOf(g, me), g.level));
+        return;
+    }
+    const other = g.players[1 - seatOf(g, me)];
+    mergeRematches(g.gid);
+    const twin = Array.from(games.values()).find((o) => o.rematchOf === g.gid && !o.merged && seatOf(o, me) !== -1 && seatOf(o, other) !== -1);
+    if (twin) {
+        openGame(twin.gid);
+        return;
+    }
+    const gid = await newGame(other, g.gid, side);
+    if (gid && view.gid === g.gid) openGame(gid);
+}
+
+export async function deleteGame() {
+    const g = curGame();
+    if (!g || seatOf(g, me) === -1 || !armed("deleteArmed")) return;
+    if (g.local) {
+        clearTimeout(g.botTimer);
+        games.delete(g.gid);
+        closeGame();
+        return;
+    }
+    const group = deleteGroup(g.gid);
+    group.forEach(dropGame);
+    closeGame();
+    showLobbyNote("Deleting the game...", false);
+    let failed = 0;
+    for (let i = 0; i < group.length; i++) {
+        try {
+            failed += (await redactMine(group[i], i === 0)).failed;
+        } catch (e) {
+            failed++;
+        }
+    }
+    showLobbyNote(failed ? "Some of the game's events could not be deleted." : "Game deleted.", !!failed);
+}
+
+/** Hides the result of a finished game, so the player can look at the board in colour. */
+export function viewBoard() {
+    view.boardViewed = view.gid;
+    hideEnding();
+    refresh();
+}

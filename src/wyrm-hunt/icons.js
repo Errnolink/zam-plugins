@@ -25,7 +25,7 @@ import step from "./icons/lorc--boot-prints.svg";
 import strike from "./icons/lorc--battle-axe.svg";
 import wait from "./icons/lorc--hourglass.svg";
 
-const ICONS = {
+export const ICONS = {
     armor,
     back,
     bite,
@@ -52,17 +52,3 @@ const ICONS = {
     strike,
     wait,
 };
-
-/** An icon as an element: a <span class="icon"> holding the SVG. */
-export function icon(name, className) {
-    const span = document.createElement("span");
-    span.className = "icon" + (className ? " " + className : "");
-    span.setAttribute("aria-hidden", "true");
-    span.innerHTML = ICONS[name] || "";
-    return span;
-}
-
-/** Fills every element with a data-icon attribute with that icon, in front of its text. */
-export function mountIcons(root) {
-    for (const el of root.querySelectorAll("[data-icon]")) el.prepend(icon(el.dataset.icon));
-}

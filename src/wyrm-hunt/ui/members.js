@@ -1,16 +1,9 @@
 // Room members: display names, avatars and the name pill.
 import { ZamWidget } from "../widget-api.js";
-import { el, escapeHtml } from "./dom.js";
+import { escapeHtml } from "./dom.js";
 import { hostRequest } from "./host.js";
-import { renderGame } from "./hud.js";
-import { renderLobby } from "./lobby.js";
-import {
-    avatarImg,
-    avatarMxc,
-    CAP_DOWNLOAD,
-    displayNames,
-    view,
-} from "./state.js";
+import { refreshView } from "../view/store.js";
+import { avatarImg, avatarMxc, CAP_DOWNLOAD, displayNames } from "./state.js";
 
 function localpart(userId) {
     return (
@@ -52,32 +45,25 @@ function loadAvatar(mxc) {
             const blob = f instanceof Blob ? f : new Blob([f]);
             if (blob.size > 8 * 1024 * 1024) return;
             avatarImg.set(mxc, URL.createObjectURL(blob));
-            renderLobby();
-            if (view.gid) renderGame();
+            refreshView();
         })
         .catch(() => {});
 }
-export function avatarEl(userId) {
+/**
+ * What a member's avatar shows: their initial on a colour from their user id, and their
+ * picture once it has loaded (the view redraws then).
+ */
+export function avatarOf(userId) {
     const name = nameOf(userId);
     let h = 0;
     for (const ch of String(userId)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    const a = el(
-        "span",
-        { className: "avatar", "aria-hidden": "true" },
-        Array.from(name)[0].toUpperCase(),
-    );
-    a.style.background = "hsl(" + (h % 360) + " 45% 42%)";
     const mxc = avatarMxc.get(userId);
-    if (mxc) {
-        loadAvatar(mxc);
-        const src = avatarImg.get(mxc);
-        if (src) {
-            const img = el("img", { src, alt: "" });
-            img.addEventListener("error", () => img.remove());
-            a.appendChild(img);
-        }
-    }
-    return a;
+    if (mxc) loadAvatar(mxc);
+    return {
+        initial: Array.from(name)[0].toUpperCase(),
+        colour: "hsl(" + (h % 360) + " 45% 42%)",
+        src: (mxc && avatarImg.get(mxc)) || null,
+    };
 }
 export function userPill(userId) {
     return (

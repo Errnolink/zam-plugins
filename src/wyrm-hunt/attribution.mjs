@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 
 /** Our own code and markup. Other local files the widget contains are assets. */
-const CODE = /\.(?:m?js|css|html|json)$/;
+const CODE = /\.(?:m?js|jsx|css|html|json)$/;
 
 /** Turns a glob from credits.mjs into a RegExp: `*` within a folder, `**` across folders, `{a,b}` either. */
 function globToRegExp(glob) {

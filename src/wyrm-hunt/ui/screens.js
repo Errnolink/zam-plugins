@@ -1,12 +1,11 @@
 // Switching between the lobby and a game, and redrawing the open game.
 import { Sfx } from "../sfx.js";
 import { music } from "../audio.js";
+import { refreshView } from "../view/store.js";
 import { draw, resize } from "./board-view.js";
 import { syncTurn } from "./turn.js";
-import { $, storeSet } from "./dom.js";
-import { hideEnding } from "./ending.js";
-import { renderGame } from "./hud.js";
-import { renderLobby } from "./lobby.js";
+import { storeSet } from "./dom.js";
+import { cancelEnding, scheduleEnding } from "./ending.js";
 import { joinGame } from "./moves.js";
 import { isDone, resolveGame, seatOf } from "./room.js";
 import { games, me, ui, view } from "./state.js";
@@ -23,15 +22,13 @@ export function openGame(gid) {
     view.gid = g.gid;
     music("game");
     view.endFor = null;
-    hideEnding();
+    view.boardViewed = null;
+    cancelEnding();
     if (ui.board3d) ui.board3d.resetEnding();
     view.resignArmed = false;
     view.deleteArmed = false;
     view.hover = -1;
-    $("lobby").hidden = true;
-    $("game").hidden = false;
     if (ui.board3d) ui.board3d.setActive(true);
-    resize();
     storeSet(seenKey(g.gid), String(g.n));
     // A seat already held by this player (a rematch) is joined by this device, so the game can start.
     if (!g.state && seatOf(g, me) !== -1 && g.creator !== me && !g.joinSent) {
@@ -39,21 +36,23 @@ export function openGame(gid) {
         joinGame(g).catch(() => {});
     }
     refresh();
+    // the game screen is in the page now: let the board fit the space it leaves
+    requestAnimationFrame(resize);
 }
 export function closeGame() {
     Sfx.cancel();
     view.gid = null;
     music("menu");
-    $("game").hidden = true;
-    $("lobby").hidden = false;
+    cancelEnding();
     if (ui.board3d) ui.board3d.setActive(false);
     syncTurn(null, -1, true);
-    renderLobby();
+    refreshView();
 }
 /** Redraws the open game, after the turn machine has caught up with its state. */
 export function refresh() {
     const g = curGame();
     syncTurn(g, g ? seatOf(g, me) : -1, g ? isDone(g) : true);
-    renderGame();
+    scheduleEnding(g);
+    refreshView();
     draw();
 }

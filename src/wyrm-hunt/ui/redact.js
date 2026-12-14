@@ -2,7 +2,7 @@
 import { ZamWidget } from "../widget-api.js";
 import { storeGet, storeSet } from "./dom.js";
 import { addMention } from "./host.js";
-import { renderLobby, showLobbyNote } from "./lobby.js";
+import { refreshView, showLobbyNote } from "../view/store.js";
 import { nameOf } from "./members.js";
 import { sendGameEvent } from "./moves.js";
 import { mergeRematches, seatOf } from "./room.js";
@@ -84,7 +84,7 @@ export function ingestRedaction(ev) {
     if (shown && group.indexOf(shown) !== -1) {
         closeGame();
         showLobbyNote(nameOf(ev.sender) + " deleted that game.", false);
-    } else if (!view.gid) renderLobby();
+    } else if (!view.gid) refreshView();
     if (wasMine && ZamWidget.hasCapability(CAP_REDACT))
         group.forEach((id) => redactMine(id, false).catch(() => {}));
 }

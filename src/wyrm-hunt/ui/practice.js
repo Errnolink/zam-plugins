@@ -1,7 +1,7 @@
 // Practice games against the computer.
 import { randomHex, actorOf, initialState, applyAct } from "../rules.js";
 import { botChoose } from "../ai.js";
-import { renderLobby } from "./lobby.js";
+import { refreshView } from "../view/store.js";
 import { describeMove, isDone, pushLog } from "./room.js";
 import { refresh } from "./screens.js";
 import { playFx } from "./sound.js";
@@ -64,7 +64,7 @@ export function botSoon(g) {
         const act = botChoose(g.state, g.level);
         if (act) applyLocal(g, BOT, act);
         if (view.gid === g.gid) refresh();
-        else renderLobby();
+        else refreshView();
         if (act) botSoon(g);
     }, BOT_DELAY_MS);
 }

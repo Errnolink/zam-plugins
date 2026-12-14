@@ -4,11 +4,10 @@ import { Sfx } from "../sfx.js";
 import { sha256, randomHex, actorOf, applyAct } from "../rules.js";
 import { sound } from "../audio.js";
 import { turnSend, turnState } from "./turn.js";
-import { $, storeSet } from "./dom.js";
+import { storeSet } from "./dom.js";
 import { addMention, newGameId, seal, unseal } from "./host.js";
-import { flash } from "./hud.js";
 import { postInvite } from "./invite.js";
-import { renderLobby, showLobbyNote } from "./lobby.js";
+import { flash, refreshView, showLobbyNote, wantInvite } from "../view/store.js";
 import { nameOf } from "./members.js";
 import { applyLocal, botSoon } from "./practice.js";
 import { describeMove, ingest, pushLog, recordEvent, seatOf } from "./room.js";
@@ -112,7 +111,7 @@ export async function newGame(opponent, rematchOf, side) {
     };
     if (opponent) content.opponent = opponent;
     if (rematchOf) content.rematch = rematchOf;
-    const invite = $("post-invite").checked;
+    const invite = wantInvite();
     addMention(
         content,
         invite ? null : opponent,
@@ -180,7 +179,7 @@ export function revealDue() {
                     },
                     false,
                 );
-                renderLobby();
+                refreshView();
                 if (view.gid === g.gid) refresh();
             })
             .catch(() => {

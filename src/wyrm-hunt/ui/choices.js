@@ -3,7 +3,7 @@
 import { blockCards, defenceKind, hasDefence, KIND_NAME, wireAct } from "../rules.js";
 import { sound } from "../audio.js";
 import { worldHex } from "./board-view.js";
-import { flash } from "./hud.js";
+import { flash } from "../view/store.js";
 import { sendAct } from "./moves.js";
 import { curGame, refresh } from "./screens.js";
 import { ui } from "./state.js";
