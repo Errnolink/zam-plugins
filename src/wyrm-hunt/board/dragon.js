@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { turnAngle, yawTowards, smooth, hexCentre } from "./geometry.js";
 import { fireReactions } from "./fire.js";
-import { DWARF_IDLE, buildDragon, miniBase, DWARF_HEIGHT } from "./models.js";
+import { DWARF_IDLE, buildDragon, buildNet, miniBase, mouthTip, DWARF_HEIGHT } from "./models.js";
 import { bakeClip } from "../anim/bake.js";
 import { BITE_CONTACT, BITE_FROM_REAR, BITE_RELEASE, CLIP_START_AFTER, DRAGON_CLIPS, FALL_IMPACT, FALL_TIME } from "../anim/dragon-clips.js";
 import { dragonStates } from "../anim/dragon-states.js";
@@ -81,27 +81,9 @@ export const dragonMethods = {
         figure.visible = false;
     },
 
-    /** A rope net draped over a figure: an uneven dome with sagging, jittered knots. */
+    /** The Netter's rope net, draped over the dragon; hidden until it is thrown. */
     makeNet() {
-        const geo = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-        const pos = geo.attributes.position;
-        const v = new THREE.Vector3();
-        for (let i = 0; i < pos.count; i++) {
-            v.fromBufferAttribute(pos, i);
-            // sag between the high points, and shift every knot a little
-            const sag = 0.82 + 0.18 * Math.sin(Math.atan2(v.z, v.x) * 3 + 0.7);
-            const jitter = () => (Math.random() - 0.5) * 0.09;
-            pos.setXYZ(i, v.x * (1 + jitter()) + jitter(), v.y * sag + jitter(), v.z * (1 + jitter()) + jitter());
-        }
-        const net = new THREE.LineSegments(
-            new THREE.WireframeGeometry(geo),
-            new THREE.LineBasicMaterial({ color: "#cdb27a" }),
-        );
-        // longer from head to tail, and further back, so it covers the folded wings
-        net.geometry.translate(0, 0, -0.5);
-        net.scale.set(1.25, 1.15, 1.6);
-        net.rotation.z = 0.08;
-        net.position.y = 0.06;
+        const net = buildNet();
         net.visible = false;
         net.name = "net";
         return net;
@@ -248,8 +230,7 @@ export const dragonMethods = {
     inhaleEmbers(a, B) {
         if (a.t < a.embers) return;
         a.embers = a.t + 0.18;
-        const mouth = (B.Jaw001 || B.Head001).getWorldPosition(new THREE.Vector3());
-        this.sparkBurst(mouth, null, { color: "#ff9a40", count: 3, speed: 0.6, size: 0.14, life: 0.6 });
+        this.sparkBurst(mouthTip(B), null, { color: "#ff9a40", count: 3, speed: 0.6, size: 0.14, life: 0.6 });
     },
 
     /**
@@ -398,11 +379,10 @@ export const dragonMethods = {
             if (reactions[k] !== "hit") blockers.push({ pos: x.d.figure.position, duck: reactions[k] === "duck" });
         });
         this.later(start, () => {
-            const mouth = D.bones.Jaw001 || D.bones.Head001;
-            const from = mouth.getWorldPosition(new THREE.Vector3());
             const to = far.clone();
             to.y = 0.4;
-            this.fire.start(from, to, blockers);
+            // the flames keep leaving the mouth as the head moves while it breathes out
+            this.fire.start(() => mouthTip(D.bones), to, blockers);
         });
         // the flame front travels the burst's length in about 0.6 s (see FireBurst.tick)
         let last = start;

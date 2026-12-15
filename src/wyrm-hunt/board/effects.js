@@ -25,19 +25,8 @@ export const effectMethods = {
      * they are a slow, drifting cloud instead of glowing sparks.
      */
     sparkBurst(at, toward, { color = "#ffd890", count = 28, speed = 3.2, size = 0.22, life = 0.5, dust = false } = {}) {
-        const pos = new Float32Array(count * 3);
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-        const material = new THREE.PointsMaterial({
-            map: dust ? puffTextureOf() : fireTexture(),
-            color,
-            size,
-            transparent: true,
-            depthWrite: false,
-            blending: dust ? THREE.NormalBlending : THREE.AdditiveBlending,
-        });
-        const points = new THREE.Points(geo, material);
-        points.frustumCulled = false;
+        const points = sparkPoints(count, { color, size, dust });
+        const pos = points.geometry.attributes.position.array;
         this.scene.add(points);
         const vel = [];
         for (let i = 0; i < count; i++) {
@@ -73,3 +62,20 @@ export const effectMethods = {
         }
     },
 };
+
+/** The particles of one spark burst or dust cloud, `count` of them, all at the origin. */
+export function sparkPoints(count, { color = "#ffd890", size = 0.22, dust = false } = {}) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+    const material = new THREE.PointsMaterial({
+        map: dust ? puffTextureOf() : fireTexture(),
+        color,
+        size,
+        transparent: true,
+        depthWrite: false,
+        blending: dust ? THREE.NormalBlending : THREE.AdditiveBlending,
+    });
+    const points = new THREE.Points(geo, material);
+    points.frustumCulled = false;
+    return points;
+}

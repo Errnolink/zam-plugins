@@ -2,7 +2,11 @@
 
 import * as THREE from "three";
 
+let flameTexture = null;
+
+/** The glow of one flame or spark, made once and shared by the fire and every spark burst. */
 export function fireTexture() {
+    if (flameTexture) return flameTexture;
     const c = document.createElement("canvas");
     c.width = c.height = 64;
     const g = c.getContext("2d");
@@ -13,9 +17,9 @@ export function fireTexture() {
     grad.addColorStop(1, "rgba(120,20,0,0)");
     g.fillStyle = grad;
     g.fillRect(0, 0, 64, 64);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
+    flameTexture = new THREE.CanvasTexture(c);
+    flameTexture.colorSpace = THREE.SRGBColorSpace;
+    return flameTexture;
 }
 
 /**
@@ -34,42 +38,54 @@ export function fireReactions(blocked) {
 }
 
 /**
- * A short burst of fire particles from `from` towards `to`. Fire passes straight over a dwarf
- * lying flat; at a dwarf who turns it aside it parts and flows on in two streams on either
- * side of him.
+ * A short burst of fire particles from the dragon's mouth towards `to`. Each particle leaves
+ * from wherever the mouth is when it is emitted, so the stream stays attached to the head as
+ * it moves. Particles start small and white-hot and grow, redden and fade as they travel.
+ * Fire passes straight over a dwarf lying flat; at a dwarf who turns it aside it parts and
+ * flows on in two streams on either side of him.
  */
 export class FireBurst {
     constructor(scene, texture) {
-        this.count = 160;
+        this.count = 280;
         this.geo = new THREE.BufferGeometry();
         this.pos = new Float32Array(this.count * 3);
-        this.geo.setAttribute(
-            "position",
-            new THREE.BufferAttribute(this.pos, 3),
-        );
-        this.points = new THREE.Points(
-            this.geo,
-            new THREE.PointsMaterial({
-                map: texture,
-                size: 0.55,
-                transparent: true,
-                depthWrite: false,
-                blending: THREE.AdditiveBlending,
-            }),
-        );
+        this.colour = new Float32Array(this.count * 3);
+        this.size = new Float32Array(this.count);
+        this.geo.setAttribute("position", new THREE.BufferAttribute(this.pos, 3));
+        this.geo.setAttribute("color", new THREE.BufferAttribute(this.colour, 3));
+        this.geo.setAttribute("particleSize", new THREE.BufferAttribute(this.size, 1));
+        const material = new THREE.PointsMaterial({
+            map: texture,
+            size: 0.8,
+            vertexColors: true,
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+        });
+        // each particle has its own size: PointsMaterial has one size for all of them
+        material.onBeforeCompile = (shader) => {
+            shader.vertexShader = shader.vertexShader
+                .replace("void main() {", "attribute float particleSize;\nvoid main() {")
+                .replace("gl_PointSize = size;", "gl_PointSize = size * particleSize;");
+        };
+        this.points = new THREE.Points(this.geo, material);
         this.points.frustumCulled = false;
         this.points.visible = false;
         scene.add(this.points);
-        this.seeds = Array.from({ length: this.count }, () => [
-            Math.random(),
-            Math.random() - 0.5,
-            Math.random() - 0.5,
-        ]);
+        this.seeds = Array.from({ length: this.count }, () => [Math.random(), Math.random() - 0.5, Math.random() - 0.5]);
+        // where each particle left the mouth, and its age on the last frame (a smaller age means it was emitted again)
+        this.origins = new Float32Array(this.count * 3);
+        this.lastAge = new Float32Array(this.count);
         this.t = -1;
     }
-    /** Starts a burst; `blockers` are the dwarves in its way, as { pos, duck } (duck: lying flat under it). */
-    start(from, to, blockers = []) {
-        this.from = from.clone();
+
+    /**
+     * Starts a burst. `mouth` returns where the mouth is now; `blockers` are the dwarves in the
+     * way, as { pos, duck } (duck: lying flat under it).
+     */
+    start(mouth, to, blockers = []) {
+        this.mouth = mouth;
+        const from = mouth();
         this.dir = to.clone().sub(from);
         const len = this.dir.length();
         const along = this.dir.clone().setY(0).normalize();
@@ -80,9 +96,11 @@ export class FireBurst {
             return { at: rel.dot(along) / len, off: rel.dot(side), duck: b.duck };
         });
         this.len = len;
+        this.lastAge.fill(2);
         this.t = 0;
         this.points.visible = true;
     }
+
     tick(dt) {
         if (this.t < 0) return;
         this.t += dt;
@@ -92,13 +110,21 @@ export class FireBurst {
             this.points.visible = false;
             return;
         }
+        const mouth = this.mouth();
         const side = new THREE.Vector3(-this.dir.z, 0, this.dir.x).normalize();
+        const p = new THREE.Vector3();
         for (let i = 0; i < this.count; i++) {
             const [phase, sx, sy] = this.seeds[i];
             // particles leave the mouth one after another and spread as they travel
             const age = (this.t * 1.6 - phase * 0.9 + 1) % 1;
-            const alive =
-                this.t * 1.6 > phase * 0.9 && this.t < life - 0.15 * (1 - age);
+            const alive = this.t * 1.6 > phase * 0.9 && this.t < life - 0.15 * (1 - age);
+            if (!alive) {
+                this.hide(i);
+                continue;
+            }
+            if (age < this.lastAge[i]) mouth.toArray(this.origins, i * 3);
+            this.lastAge[i] = age;
+
             const spread = age * 0.9;
             const along = age * 1.05;
             let lateral = sx * spread;
@@ -116,15 +142,30 @@ export class FireBurst {
                 if (Math.abs(rel) < clear) lateral = b.off + dir * clear;
                 rise += 0.25 * part;
             }
-            const p = this.from.clone().addScaledVector(this.dir, along);
+            p.fromArray(this.origins, i * 3).addScaledVector(this.dir, along);
             p.addScaledVector(side, lateral);
             p.y += sy * spread * 0.6 - age * 0.25 + rise;
-            if (!alive) p.set(0, -50, 0);
-            this.pos[i * 3] = p.x;
-            this.pos[i * 3 + 1] = p.y;
-            this.pos[i * 3 + 2] = p.z;
+            p.toArray(this.pos, i * 3);
+            this.paint(i, age);
         }
         this.geo.attributes.position.needsUpdate = true;
+        this.geo.attributes.color.needsUpdate = true;
+        this.geo.attributes.particleSize.needsUpdate = true;
         this.points.material.opacity = Math.min(1, (life - this.t) * 3);
+    }
+
+    /** A particle's size and colour at `age`: a small white-hot tongue at the mouth, then a wide orange flame that reddens and dims. */
+    paint(i, age) {
+        this.size[i] = 0.25 + 1.25 * Math.min(1, age * 2.5);
+        const hot = Math.max(0, 1 - age * 3.5);
+        const fade = 1 - Math.max(0, age - 0.55) / 0.45;
+        this.colour[i * 3] = fade;
+        this.colour[i * 3 + 1] = (0.45 + 0.5 * hot) * fade * (1 - age * 0.4);
+        this.colour[i * 3 + 2] = (0.12 + 0.6 * hot) * fade;
+    }
+
+    hide(i) {
+        this.pos[i * 3 + 1] = -50;
+        this.size[i] = 0;
     }
 }

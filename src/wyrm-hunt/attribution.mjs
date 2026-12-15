@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 
 /** Our own code and markup. Other local files the widget contains are assets. */
-const CODE = /\.(?:m?js|css|html|json)$/;
+const CODE = /\.(?:m?js|jsx|css|html|json)$/;
 
 /** Turns a glob from credits.mjs into a RegExp: `*` within a folder, `**` across folders, `{a,b}` either. */
 function globToRegExp(glob) {
@@ -108,7 +108,8 @@ export function collectCredits({ local, packages, downloads }) {
             continue;
         }
         if (!LICENSES[entry.license]) throw new Error(`credits.mjs: ${id} has licence ${entry.license}, which LICENSES lacks`);
-        assets.push({ id, ...entry, author: entry.author || authorsOf(id, entry, files) });
+        const licenseText = entry.licenseFile && readFileSync(join(here, entry.licenseFile), "utf8").trim();
+        assets.push({ id, ...entry, author: entry.author || authorsOf(id, entry, files), licenseText });
     }
     // assets that require attribution come first
     assets.sort((a, b) => LICENSES[b.license].attribution - LICENSES[a.license].attribution);
@@ -150,7 +151,8 @@ export function creditsHtml({ assets, software, self }) {
         return `<li>${escapeHtml(a.use)}: ${link(a.url, a.title)} by ${escapeHtml(a.author)}${changes}. ${link(license.url, license.name)}.</li>`;
     });
     const softwareItems = software.map((s) => `<li>${escapeHtml(s.use)}: ${link(s.url, s.name)} by ${escapeHtml(s.author)}, ${escapeHtml(s.license)}.</li>`);
-    const texts = [...software.map((s) => [s.name, s.licenseText]), ["Wyrm Hunt", self.licenseText]]
+    const assetTexts = assets.filter((a) => a.licenseText).map((a) => [a.title, a.licenseText]);
+    const texts = [...assetTexts, ...software.map((s) => [s.name, s.licenseText]), ["Wyrm Hunt", self.licenseText]]
         .map(([name, text]) => `== ${name} ==\n\n${text}`)
         .join("\n\n\n");
     return (

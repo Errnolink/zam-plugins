@@ -263,11 +263,12 @@ function chromiumPath() {
     // Off Linux, let Playwright pick its own install for this version (the
     // headless shell for a headless launch).
     if (process.platform !== "linux") return undefined;
-    const base = join(homedir(), ".cache", "ms-playwright");
+    // Playwright installs its browsers in PLAYWRIGHT_BROWSERS_PATH when that is set
+    const base = process.env.PLAYWRIGHT_BROWSERS_PATH || join(homedir(), ".cache", "ms-playwright");
     const dirs = existsSync(base) ? readdirSync(base).filter((d) => /^chromium-\d+$/.test(d)) : [];
     dirs.sort((a, b) => Number(b.split("-")[1]) - Number(a.split("-")[1]));
     const executable = dirs.map((d) => join(base, d, "chrome-linux64", "chrome")).find(existsSync);
-    if (!executable) throw new Error("no Playwright Chromium in ~/.cache/ms-playwright: run pnpm exec playwright-core install chromium");
+    if (!executable) throw new Error("no Playwright Chromium in " + base + ": run pnpm exec playwright-core install chromium");
     return executable;
 }
 

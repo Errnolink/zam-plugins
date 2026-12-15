@@ -3,7 +3,7 @@
 import { blockCards, defenceKind, hasDefence, KIND_NAME, wireAct } from "../rules.js";
 import { sound } from "../audio.js";
 import { worldHex } from "./board-view.js";
-import { flash } from "./hud.js";
+import { flash } from "../view/store.js";
 import { sendAct } from "./moves.js";
 import { curGame, refresh } from "./screens.js";
 import { ui } from "./state.js";
@@ -48,6 +48,13 @@ export function cardClick(id) {
 export function setOpt(oi) {
     pick({ type: "option", oi });
 }
+/** The options of the picked card the player still has to choose between, as indices into its options; empty when there is no choice to make. */
+export function cardOptions() {
+    if (turnState() !== "option") return [];
+    const options = [];
+    for (const o of picks().all) if (!options.includes(o.opt)) options.push(o.opt);
+    return options.length > 1 ? options : [];
+}
 /** A tap on hit i of the attack: blocks it, or answers the attack when it is blocked already. */
 export function tapHit(i) {
     if (turnState() !== "blocking") return;
@@ -86,7 +93,15 @@ export function boardPick(clientX, clientY) {
 }
 /** A tap on board hex (q, r): places a dwarf, or picks a target of the play. */
 export function tapHex(q, r) {
-    pick({ type: "tap", q, r });
+    const placedBefore = placedCount();
+    if (!pick({ type: "tap", q, r }) || turnState() !== "placing") return;
+    const placed = placedCount();
+    // a figure set down on the table, or picked up again
+    if (placed > placedBefore) sound("stamp", { v: 0.8 });
+    else if (placed < placedBefore) sound("unpick", { v: 0.6 });
+}
+function placedCount() {
+    return picks().place.filter(Boolean).length;
 }
 export function sendChosen() {
     const ctx = picks();

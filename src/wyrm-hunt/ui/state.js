@@ -60,6 +60,7 @@ export const view = {
     gid: null,
     hover: -1, // key of the hex under the pointer, or -1
     endFor: null, // the game whose result has been shown
+    boardViewed: null, // the finished game whose board the player chose to look at in colour
     resignArmed: false,
     deleteArmed: false,
 };

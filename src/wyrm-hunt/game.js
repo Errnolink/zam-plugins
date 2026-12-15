@@ -1,56 +1,25 @@
+import { render } from "solid-js/web";
 import { ZamWidget } from "./widget-api.js";
 import { Sfx } from "./sfx.js";
 import { hk } from "./rules.js";
-import { mountIcons } from "./icons.js";
-import { sound, music, musicEnabled, setMusicEnabled } from "./audio.js";
+import { sound, music } from "./audio.js";
 import { draw, resize, startBoard, worldHex } from "./ui/board-view.js";
-import { boardPick, cardClick, clearSel, sendChosen, setOpt, tapHex } from "./ui/choices.js";
+import { boardPick, cardClick, sendChosen, setOpt, tapHex } from "./ui/choices.js";
 import { picks, turnState } from "./ui/turn.js";
-import { $, storeGet, storeSet } from "./ui/dom.js";
-import { layoutHand } from "./ui/hand.js";
-import { showCost } from "./ui/panel.js";
-import { addMention, hostRequest } from "./ui/host.js";
-import { flash } from "./ui/hud.js";
+import { hostRequest } from "./ui/host.js";
 import { launch, parseLaunch } from "./ui/launch.js";
-import {
-    chosenLevel,
-    chosenSide,
-    renderLobby,
-    showLobbyNote,
-    toggleRules,
-} from "./ui/lobby.js";
-import { nameOf, takeMember } from "./ui/members.js";
-import {
-    joinGame,
-    newGame,
-    revealDue,
-    sendAct,
-    sendGameEvent,
-} from "./ui/moves.js";
-import { BOT, newPractice } from "./ui/practice.js";
+import { takeMember } from "./ui/members.js";
+import { revealDue, sendAct } from "./ui/moves.js";
+import { BOT } from "./ui/practice.js";
 import { botChoose } from "./ai.js";
-import {
-    deleteGroup,
-    dropGame,
-    ingestRedaction,
-    redactMine,
-} from "./ui/redact.js";
-import { ingest, mergeRematches, seatOf } from "./ui/room.js";
-import { closeGame, curGame, openGame, refresh } from "./ui/screens.js";
+import { ingestRedaction } from "./ui/redact.js";
+import { ingest } from "./ui/room.js";
+import { curGame, refresh } from "./ui/screens.js";
 import { playFx } from "./ui/sound.js";
-import {
-    CAP_MEMBERS,
-    CAP_SEND,
-    displayNames,
-    EVENT_TYPE,
-    games,
-    LAUNCH_KEY,
-    me,
-    ui,
-    view,
-} from "./ui/state.js";
+import { CAP_MEMBERS, CAP_SEND, displayNames, games, LAUNCH_KEY, me, ui, view } from "./ui/state.js";
 import { applyTheme, loadRoom } from "./ui/sync.js";
-import { setupWheelSwipe } from "./ui/wheel.js";
+import { refreshView, showLobbyNote } from "./view/store.js";
+import { App } from "./view/App.jsx";
 
 /* ---------------------------------------------------------------------------
  * Wyrm Hunt
@@ -64,28 +33,21 @@ import { setupWheelSwipe } from "./ui/wheel.js";
  * Hands are not drawn from a dealer: every device can work out every hand from the
  * seeds, which is the same trust model as Last Card. Event values are integers or
  * strings only (unencrypted rooms refuse floats).
+ *
+ * The game logic lives in ui/ and rules.js; the interface over the 3D board is the
+ * SolidJS view in view/, which redraws whenever the logic calls refreshView().
  * ------------------------------------------------------------------------- */
 
-window.addEventListener("resize", () => layoutHand(ui.handHover));
 // ?perf exposes the games and the selection for profiling and scripted tests from the console
 if (new URLSearchParams(location.search).has("perf"))
     window.wyrm = { games, view, ui, refresh, curGame, playFx, turnState, picks, cardClick, setOpt, tapHex, sendChosen, sendAct, botChoose };
 
-setupWheelSwipe();
 displayNames.set(BOT, "Computer");
 if (!ZamWidget.userId) displayNames.set(me, "You");
 
 Sfx.define({
     fire(o) {
-        Sfx.noise({
-            f: 520,
-            f2: 160,
-            ft: "lowpass",
-            q: 0.7,
-            d: 0.35,
-            a: 0.02,
-            v: 0.2 * o.v,
-        });
+        Sfx.noise({ f: 520, f2: 160, ft: "lowpass", q: 0.7, d: 0.35, a: 0.02, v: 0.2 * o.v });
         Sfx.tone({ f: 180, f2: 90, type: "sawtooth", d: 0.3, v: 0.05 * o.v });
     },
     net(o) {
@@ -95,15 +57,28 @@ Sfx.define({
         Sfx.tone({ f: 260, f2: 140, type: "triangle", d: 0.1, v: 0.25 * o.v });
         Sfx.noise({ f: 2200, q: 2, d: 0.05, v: 0.1 * o.v });
     },
-});
-$("ending-again").addEventListener("click", () => $("rematch").click());
-$("ending-exit").addEventListener("click", closeGame);
-$("ending-view").addEventListener("click", () => {
-    $("ending").hidden = true;
-    $("game").classList.remove("ended");
+    // paper: a fingertip brushing a card, a card sliding across paper, a longer swipe
+    rustle(o) {
+        Sfx.noise({ f: 3800, f2: 5200, q: 0.9, d: 0.07, a: 0.008, v: 0.035 * o.v });
+    },
+    glide(o) {
+        Sfx.noise({ f: 900, f2: 3400, q: 1.1, d: 0.24, a: 0.05, v: 0.11 * o.v });
+    },
+    swipe(o) {
+        Sfx.noise({ f: 600, f2: 2600, q: 0.8, d: 0.45, a: 0.12, v: 0.13 * o.v });
+    },
+    // the hunt timer burns down: four quick crackles of a fuse
+    crackle(o) {
+        for (let i = 0; i < 4; i++) {
+            const at = (i * 45 + Math.random() * 30) / 1000;
+            Sfx.noise({ f: 5000, f2: 3000, q: 3, d: 0.02, a: 0.002, at, v: 0.09 * o.v });
+        }
+    },
 });
 
-const stage = $("stage");
+/* ---- the board: hover lights hexes, a tap picks; a drag turns the camera ---------------------- */
+
+const stage = document.getElementById("stage");
 stage.addEventListener("pointermove", (e) => {
     const g = curGame();
     const picking = ["placing", "target", "confirm"].includes(turnState());
@@ -113,13 +88,14 @@ stage.addEventListener("pointermove", (e) => {
         view.hover = key;
         draw();
     }
-    stage.style.cursor = h ? "pointer" : "default";
+    // a style write, even of the same value, can restyle the page; this runs on every pointer move
+    const cursor = h ? "pointer" : "default";
+    if (stage.style.cursor !== cursor) stage.style.cursor = cursor;
 });
 stage.addEventListener("pointerleave", () => {
     view.hover = -1;
     draw();
 });
-// a left click or a tap picks; a drag turns the camera instead
 let pressAt = null;
 stage.addEventListener("pointerdown", (e) => {
     pressAt = e.button === 0 ? [e.clientX, e.clientY] : null;
@@ -130,157 +106,8 @@ stage.addEventListener("pointerup", (e) => {
     pressAt = null;
     if (moved < 8) boardPick(e.clientX, e.clientY);
 });
-$("deck").addEventListener("click", () => sendAct({ t: "draw" }));
-$("deck").addEventListener("pointerenter", () => showCost($("deck").classList.contains("ready")));
-$("deck").addEventListener("pointerleave", () => showCost(false));
-$("break-free").addEventListener("click", () => sendAct({ t: "breakfree" }));
-mountIcons(document);
 
-$("back").addEventListener("click", closeGame);
-$("rules-btn").addEventListener("click", toggleRules);
-$("lobby-rules").addEventListener("click", toggleRules);
-$("rules-close").addEventListener("click", toggleRules);
-$("new-game").addEventListener("click", async () => {
-    $("new-game").disabled = true;
-    const gid = await newGame(null, null, chosenSide());
-    $("new-game").disabled = false;
-    if (gid) openGame(gid);
-});
-$("practice").addEventListener("click", () => openGame(newPractice(chosenSide(), chosenLevel())));
-$("post-invite").checked = storeGet("wyrmhunt.invite") !== "0";
-$("post-invite").addEventListener("change", () =>
-    storeSet("wyrmhunt.invite", $("post-invite").checked ? "1" : "0"),
-);
-for (const radio of document.querySelectorAll('input[name="side"]')) {
-    radio.checked = radio.value === (storeGet("wyrmhunt.side") === "1" ? "1" : "0");
-    radio.addEventListener("change", () => storeSet("wyrmhunt.side", String(chosenSide())));
-}
-for (const radio of document.querySelectorAll('input[name="level"]')) {
-    radio.checked = radio.value === (storeGet("wyrmhunt.level") || "easy");
-    radio.addEventListener("change", () => storeSet("wyrmhunt.level", chosenLevel()));
-}
-$("join").addEventListener("click", async () => {
-    const g = curGame();
-    if (!g) return;
-    try {
-        await joinGame(g);
-    } catch (e) {
-        flash("Could not join this game.");
-    }
-});
-$("play").addEventListener("click", sendChosen);
-$("cancel-plan").addEventListener("click", () => {
-    clearSel();
-    refresh();
-});
-$("resign").addEventListener("click", async () => {
-    const g = curGame();
-    if (!g) return;
-    if (!view.resignArmed) {
-        view.resignArmed = true;
-        refresh();
-        setTimeout(() => {
-            view.resignArmed = false;
-            if (curGame()) refresh();
-        }, 3000);
-        return;
-    }
-    view.resignArmed = false;
-    if (g.local) {
-        clearTimeout(g.botTimer);
-        g.resignedBy = seatOf(g, me);
-        g.state = Object.assign({}, g.state, { winner: 1 - g.resignedBy });
-        refresh();
-        return;
-    }
-    const other = g.players[1 - seatOf(g, me)];
-    const content = { v: 1, kind: "resign", game: g.gid };
-    addMention(content, other, nameOf(me) + " resigned your Wyrm Hunt game.");
-    try {
-        const r = await sendGameEvent(content);
-        ingest(
-            {
-                type: EVENT_TYPE,
-                sender: me,
-                content,
-                event_id: r && r.event_id,
-                origin_server_ts: Date.now(),
-            },
-            false,
-        );
-        refresh();
-    } catch (e) {
-        flash("Could not reach the room.");
-    }
-});
-$("rematch").addEventListener("click", async () => {
-    const g = curGame();
-    if (!g) return;
-    if (g.local) {
-        openGame(newPractice(seatOf(g, me), g.level));
-        return;
-    }
-    const other = g.players[1 - seatOf(g, me)];
-    mergeRematches(g.gid);
-    const twin = Array.from(games.values()).find(
-        (o) =>
-            o.rematchOf === g.gid &&
-            !o.merged &&
-            seatOf(o, me) !== -1 &&
-            seatOf(o, other) !== -1,
-    );
-    if (twin) {
-        openGame(twin.gid);
-        return;
-    }
-    $("rematch").disabled = true;
-    const gid = await newGame(
-        other,
-        g.gid,
-        chosenSide(),
-    );
-    $("rematch").disabled = false;
-    if (gid && view.gid === g.gid) openGame(gid);
-});
-
-$("delete").addEventListener("click", async () => {
-    const g = curGame();
-    if (!g || seatOf(g, me) === -1) return;
-    if (!view.deleteArmed) {
-        view.deleteArmed = true;
-        refresh();
-        setTimeout(() => {
-            view.deleteArmed = false;
-            if (curGame()) refresh();
-        }, 3000);
-        return;
-    }
-    view.deleteArmed = false;
-    if (g.local) {
-        clearTimeout(g.botTimer);
-        games.delete(g.gid);
-        closeGame();
-        return;
-    }
-    const group = deleteGroup(g.gid);
-    group.forEach(dropGame);
-    closeGame();
-    showLobbyNote("Deleting the game...", false);
-    let failed = 0;
-    for (let i = 0; i < group.length; i++) {
-        try {
-            failed += (await redactMine(group[i], i === 0)).failed;
-        } catch (e) {
-            failed++;
-        }
-    }
-    showLobbyNote(
-        failed
-            ? "Some of the game's events could not be deleted."
-            : "Game deleted.",
-        !!failed,
-    );
-});
+/* ---- the room: launch messages, theme, events ------------------------------------------------- */
 
 window.addEventListener("message", (ev) => {
     if (ev.source !== window.parent) return;
@@ -293,15 +120,12 @@ window.addEventListener("message", (ev) => {
 
 applyTheme(ZamWidget.theme);
 ZamWidget.onTheme(applyTheme);
-new ResizeObserver(resize).observe($("stage"));
+new ResizeObserver(resize).observe(stage);
 window.addEventListener("resize", resize);
 
 ZamWidget.onEvent((ev) => {
     if (ev && ev.type === "m.room.member") {
-        if (takeMember(ev)) {
-            renderLobby();
-            if (view.gid) refresh();
-        }
+        if (takeMember(ev)) refreshView();
         return;
     }
     if (ev && ev.type === "m.room.redaction") {
@@ -318,31 +142,21 @@ ZamWidget.onEvent((ev) => {
             playFx(g.last.fx, g.state ? g.state.winner : undefined);
         }
         refresh();
-    } else renderLobby();
+    } else refreshView();
 });
 
-renderLobby();
+render(App, document.getElementById("app"));
 startBoard();
-const startLaunch = parseLaunch(
-    new URLSearchParams(location.search).get("launch"),
-);
+const startLaunch = parseLaunch(new URLSearchParams(location.search).get("launch"));
 ZamWidget.ready.then(async () => {
-    if (!ZamWidget.hasCapability(CAP_SEND))
-        showLobbyNote(
-            "Zam did not allow this widget to send moves, so you can only watch.",
-            true,
-        );
-    // The members read runs alongside the games read; names fill in when it returns.
+    if (!ZamWidget.hasCapability(CAP_SEND)) showLobbyNote("Zam did not allow this widget to send moves, so you can only watch.", true);
+    // the members read runs alongside the games read; names fill in when it returns
     if (ZamWidget.hasCapability(CAP_MEMBERS)) {
-        hostRequest("org.matrix.msc2876.read_events", {
-            type: "m.room.member",
-            state_key: true,
-        })
+        hostRequest("org.matrix.msc2876.read_events", { type: "m.room.member", state_key: true })
             .then((r) => {
                 if (!r || !Array.isArray(r.events)) return;
                 r.events.forEach(takeMember);
-                renderLobby();
-                if (view.gid) refresh();
+                refreshView();
             })
             .catch(() => {
                 /* usernames instead */
@@ -353,27 +167,14 @@ ZamWidget.ready.then(async () => {
     else if (view.gid) refresh();
 });
 
-// every button gives a short click; cards and option buttons have their own sounds
+// every button gives a short click; cards, option slips, hits and the deck have their own sounds
 document.addEventListener(
     "click",
     (e) => {
-        const b = e.target.closest("button, label.side-card");
-        if (!b || b.classList.contains("card") || b.classList.contains("opt-choice") || b.id === "deck") return;
+        const b = e.target.closest("button");
+        if (!b || b.disabled || b.matches(".card, .opt-slip, .hit, .deck, .lrow")) return;
         sound("click", { v: 0.7 });
     },
     true,
 );
-function paintMusic() {
-    for (const b of document.querySelectorAll("[data-music-toggle]")) {
-        b.classList.toggle("off", !musicEnabled());
-        b.title = musicEnabled() ? "Music on" : "Music off";
-        b.setAttribute("aria-pressed", musicEnabled() ? "false" : "true");
-    }
-}
-for (const b of document.querySelectorAll("[data-music-toggle]"))
-    b.addEventListener("click", () => {
-        setMusicEnabled(!musicEnabled());
-        paintMusic();
-    });
-paintMusic();
 if (!view.gid) music("menu");

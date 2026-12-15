@@ -9,7 +9,7 @@ import {
 } from "../rules.js";
 import { create as createBoard3d } from "../board3d.js";
 import { $ } from "./dom.js";
-import { renderGame } from "./hud.js";
+import { refreshView } from "../view/store.js";
 import { curGame, refresh } from "./screens.js";
 import { DWARF_COLOUR, DWARF_LETTER, ui, view } from "./state.js";
 import { cardReach, picks, targetsNow, turnState } from "./turn.js";
@@ -21,17 +21,16 @@ export function startBoard() {
         letter: DWARF_LETTER[i],
         colour: DWARF_COLOUR[i],
     }));
-    // the card pictures finish baking after the board appears; redraw the hand with them
-    const onArt = () => {
-        if (view.gid) renderGame();
-    };
+    // the card pictures finish baking after the board appears; redraw the cards with them
+    const onArt = refreshView;
     createBoard3d($("stage"), { dwarves, onArt })
         .then((b) => {
             ui.board3d = b;
             ui.board3d.setTheme(
                 document.documentElement.getAttribute("data-theme") === "dark",
             );
-            for (const side of [0, 1]) $("art-side-" + side).src = ui.board3d.cardArt("side" + side) || "";
+            // the lobby's side pictures are among the first to bake
+            refreshView();
             resize();
             // ?perf exposes the board for profiling from the console
             if (new URLSearchParams(location.search).has("perf")) window.wyrmBoard = ui.board3d;

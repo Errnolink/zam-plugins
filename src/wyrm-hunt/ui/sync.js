@@ -1,7 +1,7 @@
 // Theme and loading the room's history.
 import { ZamWidget } from "../widget-api.js";
 import { draw } from "./board-view.js";
-import { markGamesRead, renderLobby, showLobbyNote } from "./lobby.js";
+import { markGamesRead, refreshView, showLobbyNote } from "../view/store.js";
 import { revealDue } from "./moves.js";
 import { ingestRedaction } from "./redact.js";
 import { ingest } from "./room.js";
@@ -38,7 +38,7 @@ export async function loadRoom() {
                 .filter((ev) => whole.has(ev.content && ev.content.game))
                 .sort(byTs)
                 .forEach((ev) => ingest(ev, false));
-            renderLobby();
+            refreshView();
         })
         .catch(() => {
             /* the full read reports failures */
@@ -63,7 +63,7 @@ export async function loadRoom() {
         .then(() => {
             // The host answers once its search of the room is over, so only now may an empty list say there are no games.
             markGamesRead();
-            renderLobby();
+            refreshView();
         });
     const redsRead = ZamWidget.readEvents("m.room.redaction", 400).catch(
         () => [],
@@ -78,5 +78,5 @@ export async function loadRoom() {
         )
         .forEach(ingestRedaction);
     revealDue();
-    renderLobby();
+    refreshView();
 }

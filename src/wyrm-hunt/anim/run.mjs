@@ -13,6 +13,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { inlineModelSource } from "../model-source.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..", "..");
@@ -41,7 +42,7 @@ async function bundle() {
                 name: "wyrm-assets",
                 setup(b) {
                     b.onResolve({ filter: /^wyrm-assets$/ }, () => ({ path: "wyrm-assets", namespace: "wyrm-assets" }));
-                    b.onLoad({ filter: /.*/, namespace: "wyrm-assets" }, () => ({ contents: models, loader: "js" }));
+                    b.onLoad({ filter: /.*/, namespace: "wyrm-assets" }, () => ({ contents: inlineModelSource(models), loader: "js" }));
                 },
             },
         ],
@@ -52,8 +53,9 @@ async function bundle() {
 }
 
 /** The newest Chromium that Playwright has installed (any revision works for this page). */
-function chromiumPath() {
-    const base = join(homedir(), ".cache", "ms-playwright");
+export function chromiumPath() {
+    // Playwright installs its browsers in PLAYWRIGHT_BROWSERS_PATH when that is set
+    const base = process.env.PLAYWRIGHT_BROWSERS_PATH || join(homedir(), ".cache", "ms-playwright");
     const dirs = readdirSync(base).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => Number(b.split("-")[1]) - Number(a.split("-")[1]));
     for (const d of dirs) {
         const exe = join(base, d, "chrome-linux64", "chrome");

@@ -1,0 +1,350 @@
+// The player's hand, its cards, and the deck they draw from.
+import { createEffect, createMemo, For, onCleanup, onMount, Show } from "solid-js";
+import { CARDS, HAND_MAX, KIND_NAME, blockCards, hasDefence, optName, playOptions } from "../rules.js";
+import { Sfx } from "../sfx.js";
+import { draw } from "../ui/board-view.js";
+import { cardClick, cardOptions, setOpt } from "../ui/choices.js";
+import { sound } from "../audio.js";
+import { sendAct } from "../ui/moves.js";
+import { lostReason, unplayableReason } from "../ui/reasons.js";
+import { seatOf } from "../ui/room.js";
+import { curGame } from "../ui/screens.js";
+import { me, ui } from "../ui/state.js";
+import { PICKING, picks, turnState } from "../ui/turn.js";
+import { handMeasured, layoutHand, measureHand, setupWheelSwipe } from "./handLayout.js";
+import { Icon, Orb, Wax, cardEdge } from "./parts.jsx";
+import { showCardDetail, showCost, watch } from "./store.js";
+
+/** Guard and Shield cards answer attacks for free; every other card costs one action. */
+const isReaction = (id) => CARDS[id].opts.every((o) => o.k === "guard" || o.k === "shield");
+
+/** The hand as the view needs it: the player's cards and, for each, how it looks now. */
+function handModel() {
+    watch();
+    const g = curGame();
+    const st = g && g.state;
+    const slot = g ? seatOf(g, me) : -1;
+    if (!st || slot === -1) return { ids: [], note: slot === -1 ? "Watching: hands are only shown to their players." : "Hands are dealt once both players have joined." };
+    const ids = st.hands[slot];
+    const sel = picks();
+    const state = turnState();
+    const picking = PICKING.has(state);
+    // while answering an attack, the defence cards the picked blocks would spend
+    const spend = state === "blocking" ? blockCards(ids, slot, sel.blocks.length) : [];
+    const look = new Map();
+    for (const id of ids) {
+        const unplayable = picking && playOptions(st, slot, id).length === 0;
+        look.set(id, {
+            sel: sel.card === id,
+            discard: state === "discarding" && sel.discard.includes(id),
+            dim: unplayable || (state === "blocking" && !hasDefence(id, slot)),
+            spend: spend.includes(id),
+            title: unplayable ? unplayableReason(st, slot, id) : CARDS[id].opts.map(optName).join(" or "),
+            lost: CARDS[id].opts.map((o) => lostReason(st, o.k)),
+            costly: picking && !unplayable && !isReaction(id),
+            choices: sel.card === id ? cardOptions() : [],
+        });
+    }
+    return { ids: ids.slice(), look, note: ids.length ? "" : "No cards in hand." };
+}
+
+export function Hand() {
+    let hand;
+    const model = createMemo(handModel, undefined, { equals: false });
+    // after every redraw the cards move to their new places
+    createEffect(() => {
+        model();
+        // reading the sizes lays the page out, which places newly drawn cards at the deck, so
+        // they move from there. Without new cards, the widths read before still hold
+        if (!handMeasured() || hand.querySelector(":scope > .card.arriving")) measureHand(hand);
+        layoutHand(hand, ui.handHover);
+    });
+    onMount(() => {
+        onCleanup(setupWheelSwipe(hand));
+        const relayout = () => {
+            measureHand(hand);
+            layoutHand(hand, ui.handHover);
+        };
+        window.addEventListener("resize", relayout);
+        onCleanup(() => window.removeEventListener("resize", relayout));
+    });
+    const hover = (id, costly) => {
+        if (ui.handHover !== id) Sfx.play("rustle");
+        layoutHand(hand, id);
+        showCost(costly);
+        draw();
+    };
+    const leave = () => {
+        layoutHand(hand, -1);
+        showCost(false);
+        draw();
+    };
+    return (
+        <div class="hand" ref={hand} role="group" aria-label="Your hand">
+            <Show when={model().note}>
+                <p class="empty">{model().note}</p>
+            </Show>
+            <For each={model().ids}>
+                {(id) => {
+                    const look = () => model().look.get(id) || {};
+                    return <Card id={id} look={look()} onHover={() => hover(id, look().costly)} onLeave={leave} />;
+                }}
+            </For>
+        </div>
+    );
+}
+
+/**
+ * A card: the frame in its side's colour, the picture, and a line per option. A card that
+ * just arrived flies in from the deck.
+ */
+export function Card(props) {
+    const card = CARDS[props.id];
+    const free = isReaction(props.id);
+    const arrive = (el) => {
+        el.style.transform = deckTransform(el);
+        el.classList.add("arriving");
+        Sfx.play("glide");
+        setTimeout(() => el.classList.remove("arriving"), 700);
+    };
+    const art = () => {
+        watch();
+        return ui.board3d && ui.board3d.cardArt ? ui.board3d.cardArt(card.opts[0].k) : null;
+    };
+    const look = () => props.look || {};
+    const hold = holdToShow(props.id);
+    return (
+        // a div, so the option buttons can sit inside it
+        <div
+            role="button"
+            tabindex="0"
+            ref={props.still ? undefined : arrive}
+            data-id={props.id}
+            class={"card " + (card.side ? "dwarves" : "dragon")}
+            classList={{ sel: !!look().sel, discard: !!look().discard, dim: !!look().dim, spend: !!look().spend }}
+            aria-pressed={!!look().sel}
+            title={look().title}
+            onPointerEnter={props.onHover}
+            onPointerLeave={props.onLeave}
+            onPointerDown={hold.down}
+            onContextMenu={hold.contextMenu}
+            onClick={(e) => {
+                if (hold.swallowClick(e)) return;
+                cardClick(props.id);
+            }}
+            onKeyDown={(e) => {
+                if (e.key !== "Enter" && e.key !== " ") return;
+                e.preventDefault();
+                cardClick(props.id);
+            }}
+        >
+            <span class="stock" style={{ "--torn": cardEdge(props.id) }} />
+            <span class="face">
+                <span class="art">
+                    <Show when={art()} fallback={<Icon name={card.opts[0].k} />}>
+                        <img src={art()} alt="" />
+                    </Show>
+                </span>
+                <span class={"text" + (card.opts.length === 1 ? " single" : "")}>
+                    <For each={card.opts}>
+                        {(o, i) => (
+                            <>
+                                <Show when={i() > 0}>
+                                    <span class="or">or</span>
+                                </Show>
+                                <span class={"opt" + (look().lost && look().lost[i()] ? " lost" : "")} title={look().lost && look().lost[i()] ? look().lost[i()].text : undefined}>
+                                    <Wax kind={card.side ? "woad" : ""} icon={o.k} />
+                                    <span class="name">{KIND_NAME[o.k]}</span>
+                                    <Show when={o.n}>
+                                        <span class="val num">{o.n}</span>
+                                    </Show>
+                                </span>
+                            </>
+                        )}
+                    </For>
+                </span>
+            </span>
+            <Orb state={"cost" + (free ? " free" : "")} title={free ? "Free: blocks an attack without using an action" : "Costs one action"} />
+            <Show when={look().choices && look().choices.length}>
+                <span class="choices">
+                    <For each={look().choices}>{(oi) => <Choice option={card.opts[oi]} side={card.side} onPick={() => setOpt(oi)} />}</For>
+                </span>
+            </Show>
+        </div>
+    );
+}
+
+const HOLD_MS = 450;
+const HOLD_SLOP = 10; // px a finger may drift before the hold counts as a swipe
+
+/**
+ * A finger held still on a card opens its details. Touch only: a mouse has hover and the
+ * rules page. The tap that ends a hold does not also pick the card.
+ */
+function holdToShow(id) {
+    let timer = 0;
+    let start = null;
+    let held = false;
+    // the wheel may capture the pointer while it turns, so the drift is watched on the window
+    const move = (e) => {
+        if (Math.hypot(e.clientX - start[0], e.clientY - start[1]) > HOLD_SLOP) cancel();
+    };
+    const cancel = () => {
+        clearTimeout(timer);
+        start = null;
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", cancel);
+        window.removeEventListener("pointercancel", cancel);
+    };
+    return {
+        down(e) {
+            held = false;
+            if (e.pointerType !== "touch") return;
+            cancel();
+            start = [e.clientX, e.clientY];
+            window.addEventListener("pointermove", move);
+            window.addEventListener("pointerup", cancel);
+            window.addEventListener("pointercancel", cancel);
+            timer = setTimeout(() => {
+                cancel();
+                held = true;
+                showCardDetail(id);
+            }, HOLD_MS);
+        },
+        contextMenu(e) {
+            if (start || held) e.preventDefault();
+        },
+        swallowClick(e) {
+            if (!held) return false;
+            held = false;
+            e.stopPropagation();
+            return true;
+        },
+    };
+}
+
+/** One option of a picked card with two, as a glowing square above the card; a tap chooses it. */
+function Choice(props) {
+    const o = props.option;
+    return (
+        <button
+            type="button"
+            class="choice"
+            title={KIND_NAME[o.k] + (o.n ? " " + o.n : "")}
+            onPointerEnter={() => sound("tick", { v: 0.6 })}
+            onClick={(e) => {
+                // the tap chooses the option; it must not reach the card, which would put it back
+                e.stopPropagation();
+                sound("lock", { v: 0.7, rate: 1.15 });
+                props.onPick();
+            }}
+        >
+            <Wax kind={props.side ? "woad" : ""} icon={o.k} />
+            <span class="name">
+                {KIND_NAME[o.k]}
+                <Show when={o.n}>
+                    <span class="num">{o.n}</span>
+                </Show>
+            </span>
+        </button>
+    );
+}
+
+/** Where the deck is, as a transform for a card in the hand, so a drawn card starts there. */
+function deckTransform(card) {
+    const deck = document.querySelector(".deck");
+    const hand = card.parentElement;
+    if (!deck || !hand || !deck.offsetWidth) return "translate(0, 120%)";
+    const h = hand.getBoundingClientRect();
+    const d = deck.getBoundingClientRect();
+    const dx = d.left + d.width / 2 - (h.left + h.width / 2);
+    const dy = d.top + d.height / 2 - (h.bottom - card.offsetHeight / 2);
+    return `translate(${dx}px, ${dy}px) rotate(12deg) scale(0.6)`;
+}
+
+/** The deck: a few card backs with the count; a tap draws two cards for one action. */
+export function Deck() {
+    const model = createMemo(
+        () => {
+            watch();
+            const g = curGame();
+            const st = g && g.state;
+            const slot = g ? seatOf(g, me) : -1;
+            if (!st || slot === -1) return null;
+            const ready = PICKING.has(turnState()) && st.decks[slot].length > 0 && st.actionsUsed < st.actionsMax;
+            return { count: st.decks[slot].length, ready, side: slot };
+        },
+        undefined,
+        { equals: false },
+    );
+    return (
+        <Show when={model()}>
+            {(m) => (
+                <button
+                    type="button"
+                    class={"deck " + (m().side ? "dwarves" : "dragon")}
+                    classList={{ ready: m().ready }}
+                    disabled={!m().ready}
+                    title="Draw two cards (one action)"
+                    onPointerEnter={() => showCost(m().ready)}
+                    onPointerLeave={() => showCost(false)}
+                    onClick={() => sendAct({ t: "draw" })}
+                >
+                    <span class="back" />
+                    <span class="back" />
+                    <span class="back">
+                        <CardBackEmblem side={m().side} />
+                    </span>
+                    <span class="paper flat count-tag">
+                        <span class="num">{m().count}</span>
+                    </span>
+                    <span class="paper flat gain">
+                        <Orb />
+                        <Icon name="deck" />
+                        <span class="num">2</span>
+                    </span>
+                </button>
+            )}
+        </Show>
+    );
+}
+
+/** How many cards are in hand, of the most allowed at the end of an action. */
+export function HandCount() {
+    const model = createMemo(
+        () => {
+            watch();
+            const g = curGame();
+            const st = g && g.state;
+            const slot = g ? seatOf(g, me) : -1;
+            if (!st || slot === -1 || st.phase !== "play") return null;
+            return { held: st.hands[slot].length };
+        },
+        undefined,
+        { equals: false },
+    );
+    return (
+        <Show when={model()}>
+            {(m) => (
+                <span class={"paper flat hand-count" + (m().held > HAND_MAX ? " full" : "")} title={"Cards in your hand, of the " + HAND_MAX + " you may keep at the end of an action"}>
+                    <Icon name="hand" />
+                    <span class="num">
+                        {m().held}/{HAND_MAX}
+                    </span>
+                </span>
+            )}
+        </Show>
+    );
+}
+
+/** The medallion on the back of a side's cards: the dragon's head, or a shield over crossed axes for the dwarves. */
+function CardBackEmblem(props) {
+    return (
+        <span class="emblem">
+            <Show when={props.side} fallback={<Icon name="dragon" />}>
+                <Icon name="rally" class="under" />
+                <Icon name="shield" />
+            </Show>
+        </span>
+    );
+}
