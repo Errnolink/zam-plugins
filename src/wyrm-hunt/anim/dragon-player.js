@@ -1,49 +1,29 @@
-import * as THREE from "three";
-import { ease } from "./bake.js";
+import { clipPlayer } from "./clip-player.js";
 import { CLIP_START_AFTER } from "./dragon-clips.js";
 import { dragonStates } from "./dragon-states.js";
 
 export function dragonPlayer(mixer, clips) {
-    const actions = {};
-    for (const clip of Object.values(clips)) {
-        const action = mixer.clipAction(clip);
-        if (!clip.userData.loop) {
-            action.setLoop(THREE.LoopOnce, 1);
-            action.clampWhenFinished = true;
-        }
-        actions[clip.name] = action;
-    }
-    let current = actions.idle.play();
-    const active = new Map([[current, 1]]);
-    let elapsed = 0;
-    let duration = 0;
+    const { actions, play, update } = clipPlayer(mixer, clips);
+    const falls = Object.keys(actions).filter((name) => name.startsWith("fall"));
+    let finish = "fall";
+    play("idle", { loop: true });
     const states = dragonStates((to, from) => {
-        for (const action of active.keys()) active.set(action, action.getEffectiveWeight());
-        current = actions[to];
         const start = CLIP_START_AFTER[from + ">" + to] || 0;
-        if (!active.has(current) || !current.getClip().userData.loop) {
-            current.reset();
-            current.time = start;
-            current.setEffectiveWeight(active.get(current) || 0).play();
-            active.set(current, current.weight);
-        }
-        elapsed = 0;
-        duration = to === "hurt" || start > 0 ? 0.1 : 0.2;
+        if (to === "fall") finish = falls[Math.floor(Math.random() * falls.length)];
+        play(to === "fall" ? finish : to, { start, loop: actions[to].getClip().userData.loop, fade: to === "hurt" || start > 0 ? 0.1 : 0.2 });
     });
 
-    function update(dt) {
-        if (active.size > 1) {
-            elapsed += dt;
-            const blend = ease(elapsed / duration);
-            for (const [action, start] of active) {
-                if (blend === 1 && action !== current) {
-                    action.stop();
-                    active.delete(action);
-                } else action.setEffectiveWeight(start * (1 - blend) + (action === current ? blend : 0));
-            }
-        }
-        mixer.update(dt);
-        if (current.paused && states.current !== "fall") states.send("finished");
-    }
-    return { actions, states, update };
+    return {
+        actions,
+        states,
+        update(dt) {
+            if (update(dt) && states.current !== "fall") states.send("finished");
+        },
+        snap(name) {
+            states.send("reset");
+            if (name === "fall") states.send("fall");
+            play(name === "fall" ? finish : name, { fade: 0, loop: name === "idle", start: name === "fall" ? actions.fall.getClip().duration : 0 });
+            update(0);
+        },
+    };
 }

@@ -1,6 +1,11 @@
 // The dragon's fire: the flame texture and the FireBurst particle effect.
 
 import * as THREE from "three";
+import { smooth } from "./geometry.js";
+
+const SPEED = 6.4;
+const EMISSION = 0.66;
+const FORK = 0.62;
 
 export function fireTexture() {
     const c = document.createElement("canvas");
@@ -69,90 +74,83 @@ export class FireBurst {
         this.points.visible = false;
         scene.add(this.points);
         this.seeds = Array.from({ length: this.count }, () => [Math.random(), Math.random() - 0.5, Math.random() - 0.5]);
-        // where each particle left the mouth, and its age on the last frame (a smaller age means it was emitted again)
+        this.origin = new THREE.Vector3();
+        this.point = new THREE.Vector3();
         this.origins = new Float32Array(this.count * 3);
-        this.lastAge = new Float32Array(this.count);
+        this.emitted = new Uint8Array(this.count);
         this.t = -1;
     }
 
-    /**
-     * Starts a burst. `mouth` returns where the mouth is now; `blockers` are the dwarves in the
-     * way, as { pos, duck } (duck: lying flat under it).
-     */
-    start(mouth, to, blockers = []) {
+    start(mouth, to, shield) {
         this.mouth = mouth;
-        const from = mouth();
-        this.dir = to.clone().sub(from);
-        const len = this.dir.length();
-        const along = this.dir.clone().setY(0).normalize();
-        const side = new THREE.Vector3(-along.z, 0, along.x);
-        // where along the burst (0 at the mouth, 1 at its end) each blocker stands, and how far to its side
-        this.blockers = blockers.map((b) => {
-            const rel = b.pos.clone().sub(from).setY(0);
-            return { at: rel.dot(along) / len, off: rel.dot(side), duck: b.duck };
-        });
-        this.len = len;
-        this.lastAge.fill(2);
+        this.from = mouth();
+        this.along = to.clone().sub(this.from).setY(0).normalize();
+        this.side = new THREE.Vector3(-this.along.z, 0, this.along.x);
+        this.split = shield ? this.distance(shield) : Infinity;
+        this.length = shield ? this.split + FORK : this.distance(to) + 0.4;
+        this.emitted.fill(0);
+        this.points.material.opacity = 0;
         this.t = 0;
         this.points.visible = true;
+    }
+
+    distance(position) {
+        return Math.max(0, this.point.subVectors(position, this.from).dot(this.along));
+    }
+
+    arrival(position) {
+        return this.distance(position) / SPEED;
+    }
+
+    stop() {
+        this.t = -1;
+        this.points.visible = false;
     }
 
     tick(dt) {
         if (this.t < 0) return;
         this.t += dt;
-        const life = 1.3;
-        if (this.t > life) {
-            this.t = -1;
-            this.points.visible = false;
-            return;
-        }
+        const life = EMISSION + this.length / SPEED;
+        if (this.t >= life) return this.stop();
         const mouth = this.mouth();
-        const side = new THREE.Vector3(-this.dir.z, 0, this.dir.x).normalize();
-        const p = new THREE.Vector3();
+        const p = this.point;
         for (let i = 0; i < this.count; i++) {
             const [phase, sx, sy] = this.seeds[i];
-            // particles leave the mouth one after another and spread as they travel
-            const age = (this.t * 1.6 - phase * 0.9 + 1) % 1;
-            const alive = this.t * 1.6 > phase * 0.9 && this.t < life - 0.15 * (1 - age);
-            if (!alive) {
+            const travel = (this.t - phase * EMISSION) * SPEED;
+            if (travel < 0 || travel >= this.length) {
                 this.hide(i);
                 continue;
             }
-            if (age < this.lastAge[i]) mouth.toArray(this.origins, i * 3);
-            this.lastAge[i] = age;
-
-            const spread = age * 0.9;
-            const along = age * 1.05;
-            let lateral = sx * spread;
-            let rise = 0;
-            for (const b of this.blockers) {
-                // the flame goes straight over a dwarf lying flat
-                if (b.duck) continue;
-                // from just in front of the dwarf, the flame is pushed out to his sides
-                const past = along - (b.at - 0.07);
-                if (past <= 0) continue;
-                const part = Math.min(1, past / 0.07);
-                const clear = (0.42 + Math.max(0, along - b.at) * this.len * 0.35) * part;
-                const rel = lateral - b.off;
-                const dir = rel === 0 ? Math.sign(sx) || 1 : Math.sign(rel);
-                if (Math.abs(rel) < clear) lateral = b.off + dir * clear;
-                rise += 0.25 * part;
+            if (!this.emitted[i]) {
+                mouth.toArray(this.origins, i * 3);
+                this.emitted[i] = 1;
             }
-            p.fromArray(this.origins, i * 3).addScaledVector(this.dir, along);
-            p.addScaledVector(side, lateral);
-            p.y += sy * spread * 0.6 - age * 0.25 + rise;
+            const origin = this.origin.fromArray(this.origins, i * 3);
+            const past = Math.max(0, travel - this.split);
+            const branch = past / FORK;
+            const forward = travel - past * 0.82;
+            const age = travel / this.length;
+            const spread = Math.min(0.5, 0.08 + travel * 0.16);
+            p.copy(this.from).addScaledVector(this.along, forward);
+            p.y = 0.78;
+            p.addScaledVector(this.side, sx * spread);
+            p.y += sy * spread * 0.36;
+            p.lerp(origin, 1 - smooth(travel / Math.max(0.05, Math.min(0.48, this.split))));
+            p.addScaledVector(this.side, (sx < 0 ? -1 : 1) * past);
+            p.y += 0.16 * branch;
             p.toArray(this.pos, i * 3);
             this.paint(i, age);
+            this.size[i] *= 1 - smooth(branch * branch);
         }
         this.geo.attributes.position.needsUpdate = true;
         this.geo.attributes.color.needsUpdate = true;
         this.geo.attributes.particleSize.needsUpdate = true;
-        this.points.material.opacity = Math.min(1, (life - this.t) * 3);
+        this.points.material.opacity = Math.min(1, (life - this.t) * 6);
     }
 
     /** A particle's size and colour at `age`: a small white-hot tongue at the mouth, then a wide orange flame that reddens and dims. */
     paint(i, age) {
-        this.size[i] = 0.25 + 1.25 * Math.min(1, age * 2.5);
+        this.size[i] = 0.22 + 0.91 * Math.min(1, age * 2.5);
         const hot = Math.max(0, 1 - age * 3.5);
         const fade = 1 - Math.max(0, age - 0.55) / 0.45;
         this.colour[i * 3] = fade;

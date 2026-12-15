@@ -101,17 +101,19 @@ export const idle = {
         const follow = 0.5 - 0.5 * Math.cos(turn * 3 - 0.5 + 0.24 * Math.sin(turn));
         const sway = Math.sin(turn);
         // the head watches: a slow glance to one side and the other, held a moment each time
-        const glance = keys(t, [[0.4, 0], [1.1, 1], [2.3, 1], [3.1, -0.7], [4.4, -0.7], [5.3, 0]]);
-        const track = keys(t, [[0.6, 0], [1.4, 1], [2.45, 1], [3.35, -0.7], [4.55, -0.7], [5.55, 0]]);
+        const glance = keys(t, [[0.45, 0], [0.95, 0.9], [2.15, 1], [2.9, -0.8], [4.05, -0.72], [5.15, 0]]);
+        const track = keys(t, [[0.62, 0], [1.27, 1], [2.34, 1], [3.15, -0.78], [4.31, -0.7], [5.45, 0]]);
+        const focus = keys(t, [[0, 0], [1.45, 0.35], [2.55, 0.15], [3.7, 1], [4.6, 0.9], [6, 0]]);
         stand(rig, {
             forward: -0.04,
             breath,
             sway,
-            neck: [0.045 * track, -0.012 * follow, -0.012 * track * track],
-            head: { yaw: 0.24 * glance, pitch: -0.03 * follow, roll: -0.045 * track },
-            jaw: 0.04 + 0.055 * follow,
+            neck: [0.065 * track, -0.02 - 0.025 * focus - 0.012 * follow, -0.018 - 0.02 * track * track],
+            rise: -0.045 * focus,
+            head: { yaw: 0.34 * glance, pitch: -0.21 - 0.1 * focus - 0.035 * follow, roll: -0.08 * track },
+            jaw: 0.11 + 0.07 * follow + 0.05 * focus,
         });
-        rig.tail({ wave: turn * 2, waveSize: 0.05 });
+        rig.tail({ wave: turn * 2 - 0.4, waveSize: 0.06 });
     },
 };
 
@@ -127,10 +129,10 @@ export const rear = {
             forward: -0.1,
             pitch: 0.12,
             breath: 0.7,
-            neck: [0.05 * s, 0.03, -0.045],
-            rise: 0.05,
-            head: { pitch: -0.12, yaw: -0.1 * s, roll: 0.08 * s },
-            jaw: 0.5 + 0.06 * c,
+            neck: [0.055 * s, -0.04, -0.07],
+            rise: 0.025,
+            head: { pitch: -0.28, yaw: -0.13 * s, roll: 0.09 * s },
+            jaw: 0.58 + 0.08 * c,
             sway: 0.4 * s,
         });
         rig.tail({ sway: -0.06 * s, wave: (t / 2) * Math.PI * 2, waveSize: 0.08 });
@@ -227,9 +229,9 @@ export const breathe = {
             pitch: 0.14 * draw - 0.12 * thrust,
             step: thrust,
             breath: 0.8 * draw,
-            neck: [0.04 * sweep, 0.06 * draw - 0.28 * thrust, 0.02 * draw + 0.39 * thrust],
-            rise: -0.2 * thrust,
-            head: { pitch: 0.28 * draw - 0.42 * thrust, yaw: 0.08 * sweep },
+            neck: [0.035 * sweep, 0.06 * draw - 0.17 * thrust, 0.02 * draw + 0.18 * thrust],
+            rise: -0.07 * thrust,
+            head: { pitch: 0.28 * draw - 0.5 * thrust, yaw: 0.065 * sweep },
             jaw: keys(t, [[0, 0.25], [0.4, 1], [1.2, 1], [1.45, 0]]),
         });
         rig.tail({ sway: 0.04 * draw - 0.06 * thrust });

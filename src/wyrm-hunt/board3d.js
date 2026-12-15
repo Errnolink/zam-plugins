@@ -24,7 +24,7 @@ import { cardArtMethods } from "./board/card-art.js";
 import { dragonMethods } from "./board/dragon.js";
 import { dwarfMethods } from "./board/dwarves.js";
 import { effectMethods } from "./board/effects.js";
-import { FALL_TIME, GUARD_COVERED } from "./anim/dragon-clips.js";
+import { BITE_CONTACT, BITE_RELEASE, FALL_TIME, GUARD_COVERED } from "./anim/dragon-clips.js";
 
 // raycasts use a mesh's bounding-volume tree when it has one (the merged valley does)
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
@@ -629,6 +629,9 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
             this.resetEvents();
             D.move = D.act = null;
             D.fall = D.hurt = 0;
+            D.exit = null;
+            D.nextFly = false;
+            for (const material of D.materials) if (material.name !== "Yellow") material.emissive.setRGB(0, 0, 0);
             D.model.position.set(0, 0, 0);
         }
         D.figure.visible = !!view.dragon;
@@ -636,7 +639,7 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
             const to = hexCentre(view.dragon.pos[0], view.dragon.pos[1]);
             if (!D.pos || first) {
                 D.figure.position.copy(to);
-                D.states.send("reset");
+                D.player.snap("idle");
             } else if (!D.pos.equals(to)) {
                 D.move = {
                     from: D.figure.position.clone(),
@@ -657,6 +660,10 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
 
         view.dwarves.forEach((v, i) => {
             const d = this.dwarves[i];
+            if (first) {
+                this.standUp(d);
+                d.dead = false;
+            }
             d.figure.visible = !!v.pos;
             // a dead dwarf lies without his name and health over him
             setHidden(d.label, !v.pos || !v.alive);
@@ -676,15 +683,11 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
             this.fillLabel(d.label, { letter: info.letter, text: String(v.hp), title: info.name + ": " + v.hp + " health", threats: threats.filter((t) => t.target === i) });
             if (!v.alive && !d.dead) {
                 d.dead = true;
-                if (first) {
-                    this.holdDeath(i);
-                    this.lieDown(i, true);
-                }
+                if (first) this.lieDown(i, true);
             }
             if (v.alive && d.dead) {
                 d.dead = false;
                 this.standUp(d);
-                this.playDwarf(i, DWARF_IDLE[i], { loop: true });
             }
             const target = view.targetDwarves.includes(i) && !picked.includes(i);
             d.ring.visible = target || reachDwarves.includes(i);
@@ -738,7 +741,7 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         if (movement) this.dragon.nextFly = !!movement.fly;
         if (list.some((f) => f.t === "wound")) this.dragon.waitingForHit = true;
         if (list.some((f) => f.t === "net")) this.dragon.netAt = Infinity;
-        if ((movement || this.dragon.move || this.dragon.states.current === "land") && (winner !== undefined || list.some((f) => f.t !== "dragon"))) {
+        if ((movement || this.piecesMoving() || this.afterLanding.length) && (winner !== undefined || list.some((f) => f.t !== "dragon"))) {
             this.afterLanding.push(() => this.playEffects(list, winner, reason));
             return;
         }
@@ -767,7 +770,13 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         } else if (pa && pa.k === "fire") {
             // fire with nobody in its line has nothing to wait for
             if (outcomes.length || !pa.targets.length) {
-                delay = this.resolveFire(pa.dir, outcomes);
+                const deaths = new Set();
+                for (const event of list) {
+                    if (event.t !== "dead") continue;
+                    deaths.add(event.target);
+                    handled.add(event);
+                }
+                this.resolveFire(pa.dir, outcomes, deaths);
                 for (const f of outcomes) handled.add(f);
                 this.pendingAttack = null;
             } else if (attack) this.dragonInhale(pa.dir);
@@ -795,11 +804,10 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
                     this.playDwarf(f.target, "Hit_A", { then: DWARF_IDLE[f.target] });
                     this.popText(this.dwarves[f.target].figure, DWARF_HEIGHT + 0.3, "-" + f.dmg, "hurt");
                 });
-            else if (f.t === "dead")
-                this.later(delay + 0.3, () => {
-                    this.playDwarf(f.target, "Death_A", { hold: true });
-                    this.lieDown(f.target);
-                });
+            else if (f.t === "dead") {
+                const release = pa?.k === "bite" ? BITE_RELEASE - BITE_CONTACT : 0;
+                this.later(delay + release + 0.16, () => this.lieDown(f.target));
+            }
             else if (f.t === "block" && f.target >= 0)
                 this.later(delay, () => {
                     this.blockDwarf(f.target);
@@ -824,9 +832,9 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         }
         if (winner === DWARVES_SIDE) this.later(1.6, () => this.celebrate());
         if (winner === DRAGON_SIDE) {
-            this.later(1.0, () => this.dragonRoar());
+            this.later(Math.max(1.6, delay + 0.9), () => this.dragonRoar());
             // with every card spent, the hunt is over: the dragon leaves the valley
-            if (reason === "time") this.later(2.4, () => this.dragonLeave());
+            if (reason === "time") this.later(3.2, () => this.dragonLeave());
         }
     }
 
@@ -848,20 +856,21 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         for (const i of attack.by) {
             this.faceDragon(i, true);
             if (attack.k !== "crossbow") {
-                this.playDwarf(i, DWARF_ATTACK[i], { then: DWARF_IDLE[i] });
-                // he steps in to the dragon as he swings, so the blow reaches it
-                this.lungeDwarf(i, 0.5, 0.45);
+                const contact = [0.45, 0.65, 0.5][i];
+                this.playDwarf(i, DWARF_ATTACK[i], { then: DWARF_IDLE[i], speed: contact / 0.55 });
+                const distance = this.dwarves[i].figure.position.distanceTo(this.dragon.figure.position);
+                this.lungeDwarf(i, THREE.MathUtils.clamp(distance - 1.02, 0, 0.78), 0.55);
             } else if (aimed) {
                 this.playDwarf(i, "2H_Ranged_Shoot", { then: DWARF_IDLE[i] });
                 this.shootBolt(i, 0.1, guarded);
             } else {
                 // the Archer raises the crossbow to aim before the shot
-                this.playDwarf(i, "2H_Ranged_Aiming", { then: "2H_Ranged_Shoot" });
+                this.playDwarf(i, "2H_Ranged_Aiming", { then: "2H_Ranged_Shoot", speed: 1.6 / 0.45 });
                 this.shootBolt(i, 0.55, guarded);
             }
         }
         // a bolt flies for 0.3 s after it leaves the crossbow
-        return attack.k === "crossbow" ? (aimed ? 0.4 : 0.85) : 0.45;
+        return attack.k === "crossbow" ? (aimed ? 0.4 : 0.85) : 0.55;
     }
 
     /** Where an attack on the dragon came from: the middle of the attacking dwarves. */
@@ -891,6 +900,7 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
 
     resetEvents() {
         this.events.length = this.afterLanding.length = 0;
+        this.fire.stop();
         for (const bolt of this.bolts) this.scene.remove(bolt.holder);
         this.bolts.length = 0;
         this.pendingAttack = null;
@@ -905,8 +915,12 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         this.events.splice(i, 0, { at, fn });
     }
 
+    piecesMoving() {
+        return this.dragon.move || this.dragon.states.current === "land" || this.dwarves.some((d) => d.figure.visible && d.move);
+    }
+
     advanceEvents() {
-        if (!this.dragon.move && this.dragon.states.current !== "land") {
+        if (this.afterLanding.length && !this.piecesMoving()) {
             while (this.afterLanding.length) this.afterLanding.shift()();
         }
         while (this.events.length && this.events[0].at <= this.time) this.events.shift().fn();

@@ -11,6 +11,7 @@ import { bakeClip } from "./bake.js";
 import { checkClip } from "./check.js";
 import { DRAGON_CLIPS } from "./dragon-clips.js";
 import { dragonPlayer } from "./dragon-player.js";
+import { dragonFalls } from "./dragon-falls.js";
 import { DragonRig } from "./rig.js";
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -39,6 +40,7 @@ const models = await loadModels();
 const dragon = buildDragon(models);
 scene.add(dragon.model);
 const clips = Object.fromEntries(DRAGON_CLIPS.map((def) => [def.name, bakeClip(dragon, def)]));
+for (const clip of dragonFalls(clips.fall)) clips[clip.name] = clip;
 const loops = new Set(DRAGON_CLIPS.filter((def) => def.loop).map((def) => def.name));
 const mixer = new THREE.AnimationMixer(dragon.root);
 

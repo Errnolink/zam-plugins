@@ -1,6 +1,7 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { CARDS, applyAct, initialState, legalActions, sha256 } from "../rules.js";
-import { fireReactions } from "./fire.js";
+import { FireBurst, fireReactions } from "./fire.js";
 
 const FIRE = CARDS.findIndex((c) => c.opts.length === 1 && c.opts[0].k === "fire");
 const SHIELD = CARDS.findIndex((c) => c.opts.length === 1 && c.opts[0].k === "shield");
@@ -65,5 +66,38 @@ describe("fire through a line of dwarves", () => {
                 }
             }
         }
+    });
+});
+
+describe("flame front", () => {
+    const mouth = () => new THREE.Vector3(0, 0.8, 1.1);
+    const far = new THREE.Vector3(0, 0, 5.2);
+    const shield = new THREE.Vector3(0, 0.68, 1.45);
+
+    it("splits at the shield and dies out before the next hex", () => {
+        const fire = new FireBurst(new THREE.Scene(), null);
+        fire.seeds[0] = [0, -0.2, 0];
+        fire.seeds[1] = [0, 0.2, 0];
+        fire.start(mouth, far, shield);
+        fire.tick(fire.arrival(shield) + 0.07);
+        expect(fire.pos[0]).toBeGreaterThan(0.3);
+        expect(fire.pos[3]).toBeLessThan(-0.3);
+        expect(fire.pos[2]).toBeLessThan(1.65);
+        fire.tick(0.06);
+        expect(fire.size[0]).toBe(0);
+        expect(fire.size[1]).toBe(0);
+    });
+
+    it("reaches the last dwarf after the first two duck and clears on reset", () => {
+        const fire = new FireBurst(new THREE.Scene(), null);
+        fire.seeds[0] = [0, 0, 0];
+        fire.start(mouth, far, null);
+        fire.tick(fire.arrival(far));
+        expect(fire.pos[2]).toBeCloseTo(far.z);
+        expect(fire.pos[1]).toBeGreaterThan(0.6);
+        expect(fire.size[0]).toBeGreaterThan(0);
+        fire.stop();
+        fire.tick(0.1);
+        expect(fire.points.visible).toBe(false);
     });
 });

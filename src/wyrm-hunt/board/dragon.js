@@ -8,6 +8,8 @@ import { DWARF_IDLE, buildDragon, buildNet, miniBase, mouthTip, DWARF_HEIGHT } f
 import { bakeClip } from "../anim/bake.js";
 import { BITE_CONTACT, BITE_RELEASE, CLIP_START_AFTER, DRAGON_CLIPS, FALL_IMPACT, FALL_TIME } from "../anim/dragon-clips.js";
 import { dragonPlayer } from "../anim/dragon-player.js";
+import { dragonFalls } from "../anim/dragon-falls.js";
+import { turn, Y } from "../anim/rig.js";
 
 /** How long a flight from hex to hex takes, in seconds. */
 const FLIGHT_TIME = 1.3;
@@ -22,6 +24,7 @@ export const dragonMethods = {
         const { model, root, bones } = buildDragon(m);
         // the clips are baked on the model itself, while it still stands at the origin
         const clips = DRAGON_CLIPS.map((def) => bakeClip({ model, root, bones }, def));
+        clips.push(...dragonFalls(clips.find((clip) => clip.name === "fall")));
         const player = dragonPlayer(new THREE.AnimationMixer(root), clips);
 
         const figure = new THREE.Group();
@@ -86,7 +89,12 @@ export const dragonMethods = {
         const roll = this.dwarves[2].root.getObjectByName("net-roll");
         if (roll) roll.visible = !netted;
         // a fallen dragon lies still
-        if (D.fall > 0 && D.states.send("fall") && D.fall >= FALL_TIME) D.actions.fall.time = D.actions.fall.getClip().duration;
+        if (D.fall > 0 && D.states.current !== "fall") {
+            D.act = null;
+            D.targetYaw = D.yaw;
+            if (D.fall >= FALL_TIME) D.player.snap("fall");
+            else D.states.send("fall");
+        }
         D.player.update(dt);
 
         // gliding on its base or flying between hexes
@@ -121,7 +129,7 @@ export const dragonMethods = {
             D.figure.position.copy(ex.from).addScaledVector(ex.away, k * k * 2.2);
             D.figure.position.y = Math.min(1, ex.t * 1.5) * 0.6 + k * k * 1.2;
             sink = Math.min(1, ex.t * 3);
-        } else if (!D.act && this.view) {
+        } else if (!D.fall && !D.act && this.view) {
             // otherwise watch the nearest dwarf
             let best = null;
             for (const d of this.dwarves) {
@@ -135,8 +143,17 @@ export const dragonMethods = {
                     best.d.figure.position,
                 );
         }
-        D.yaw = turnAngle(D.yaw, D.targetYaw, dt * 4);
+        const aim = D.act?.kind === "bite" || D.act?.kind === "fire" || D.act?.kind === "guard";
+        D.yaw = turnAngle(D.yaw, D.targetYaw, aim ? 1 - Math.exp(-dt * 22) : dt * 4);
         D.model.rotation.y = D.yaw;
+        if (D.states.current === "idle" && !D.move) {
+            const delta = D.targetYaw - D.yaw;
+            const lead = THREE.MathUtils.clamp(Math.atan2(Math.sin(delta), Math.cos(delta)), -0.36, 0.36);
+            if (Math.abs(lead) > 0.001) {
+                turn(B.Spine007, Y, lead * 0.35);
+                turn(B.SkullControl, Y, lead * 0.65);
+            }
+        }
         D.figure.getObjectByName("net").rotation.y = D.yaw;
         D.base.position.y = -D.figure.position.y - sink * 0.12;
         for (const mat of D.baseMaterials) mat.opacity = 1 - sink;
@@ -275,7 +292,7 @@ export const dragonMethods = {
                     // the dwarf is shoved back behind the shield but holds; sparks fly off it
                     this.knockBack(target, 0.55);
                     const toDragon = this.dragon.figure.position.clone().sub(d.figure.position).setY(0).normalize();
-                    this.sparkBurst(d.figure.position.clone().addScaledVector(toDragon, 0.35).setY(0.6), toDragon);
+                    this.sparkBurst(mouthTip(D.bones), toDragon);
                     this.popText(d.figure, DWARF_HEIGHT + 0.3, "Blocked", "blocked");
                 },
             });
@@ -326,59 +343,46 @@ export const dragonMethods = {
      * Breathes fire in direction `dir`. `outcomes` are the hit and block effects for the
      * dwarves in the line: each reacts when the flames reach him (see fireReactions). A dwarf
      * with others behind him dives flat under the fire; the last one in the line raises his guard
-     * and the fire parts around him. Returns the seconds until the fire has reached the last
-     * of them.
+     * and the fire parts around him.
      */
-    resolveFire(dir, outcomes) {
+    resolveFire(dir, outcomes, deaths) {
         const D = this.dragon;
         const far = this.fireTarget(dir);
         D.targetYaw = yawTowards(D.figure.position, far);
         // a dragon that has drawn its breath already breathes out sooner
         const t = CLIP_START_AFTER[D.states.current + ">breathe"] || 0;
-        const start = 0.35 - t;
+        const start = 0.46 - t;
         D.act = { kind: "fire", t, dir };
         D.states.send("breathe");
-        // where along the burst each dwarf stands, 0 at the dragon and 1 at the burst's end
-        const reach = far.clone().sub(D.figure.position).setY(0);
-        const length = reach.length();
-        reach.normalize();
-        const line = outcomes
-            .map((f) => ({ f, d: this.dwarves[f.target], along: this.dwarves[f.target].figure.position.clone().sub(D.figure.position).setY(0).dot(reach) / length }))
-            .sort((a, b) => a.along - b.along);
-        const reactions = fireReactions(line.map((x) => x.f.t === "block"));
-        const blockers = [];
-        line.forEach((x, k) => {
-            if (reactions[k] !== "hit") blockers.push({ pos: x.d.figure.position, duck: reactions[k] === "duck" });
-        });
+        const reach = far.clone().sub(D.figure.position).setY(0).normalize();
+        const line = outcomes.map((f) => ({ f, pos: this.dwarves[f.target].figure.position.clone() }));
+        line.sort((a, b) => a.pos.dot(reach) - b.pos.dot(reach));
+        const reactions = fireReactions(line.map(({ f }) => f.t === "block"));
+        const last = line.at(-1);
+        const shield = reactions.at(-1) === "deflect" ? last.pos.clone().addScaledVector(reach, -0.31).setY(0.68) : null;
+        for (const [k, { f }] of line.entries()) {
+            if (reactions[k] === "duck") this.duckDwarf(f.target, 1.18);
+            if (reactions[k] === "deflect") this.blockDwarf(f.target, 1.18);
+        }
         this.later(start, () => {
-            const to = far.clone();
-            to.y = 0.4;
-            // the flames keep leaving the mouth as the head moves while it breathes out
-            this.fire.start(() => mouthTip(D.bones), to, blockers);
-        });
-        // the flame front travels the burst's length in about 0.6 s (see FireBurst.tick)
-        let last = start;
-        line.forEach(({ f, d, along }, k) => {
-            const at = start + Math.max(0, along) / 1.68;
-            last = Math.max(last, at);
-            if (reactions[k] === "duck") {
-                this.later(Math.max(0, at - 0.35), () => this.duckDwarf(f.target, 0.9));
-                this.later(at, () => this.popText(d.figure, DWARF_HEIGHT + 0.3, "Dodged", "blocked"));
-            } else if (reactions[k] === "deflect") {
-                this.later(Math.max(0, at - 0.3), () => this.blockDwarf(f.target, 0.9));
+            this.fire.start(() => mouthTip(D.bones), far, shield);
+            line.forEach(({ f, pos }, k) => {
+                const reaction = reactions[k];
+                const at = this.fire.arrival(reaction === "deflect" ? shield : pos);
                 this.later(at, () => {
-                    const toDragon = D.figure.position.clone().sub(d.figure.position).setY(0).normalize();
-                    this.sparkBurst(d.figure.position.clone().addScaledVector(toDragon, 0.35).setY(0.6), toDragon, { color: "#ffb060" });
-                    this.popText(d.figure, DWARF_HEIGHT + 0.3, "Blocked", "blocked");
+                    const figure = this.dwarves[f.target].figure;
+                    if (reaction === "hit") {
+                        this.knockBack(f.target);
+                        this.playDwarf(f.target, "Hit_A", { then: DWARF_IDLE[f.target] });
+                        this.popText(figure, DWARF_HEIGHT + 0.3, "-" + f.dmg, "hurt");
+                        if (deaths.has(f.target)) this.later(0.2, () => this.lieDown(f.target));
+                    } else {
+                        if (reaction === "deflect") this.sparkBurst(shield, reach.clone().negate(), { color: "#ffb060" });
+                        this.popText(figure, DWARF_HEIGHT + 0.3, reaction === "duck" ? "Dodged" : "Blocked", "blocked");
+                    }
                 });
-            } else
-                this.later(at, () => {
-                    this.knockBack(f.target);
-                    this.playDwarf(f.target, "Hit_A", { then: DWARF_IDLE[f.target] });
-                    this.popText(d.figure, DWARF_HEIGHT + 0.3, "-" + f.dmg, "hurt");
-                });
+            });
         });
-        return last;
     },
 
     /** The dragon shakes; `wounded` adds a red flash, kept for blows that wound it. */

@@ -53,6 +53,19 @@ describe("dragon playback", () => {
         expect(states.current).toBe("idle");
     });
 
+    it("snaps a reopened game straight to the final pose and clears it on a new game", () => {
+        const { states, root, actions, update, snap } = setup();
+        states.send("takeoff");
+        update(0.1);
+        snap("fall");
+        expect(actions.fall.time).toBeCloseTo(actions.fall.getClip().duration);
+        expect(states.current).toBe("fall");
+        snap("idle");
+        expect(root.position.x).toBeCloseTo(1);
+        expect(states.current).toBe("idle");
+        expect(actions.fall.isScheduled()).toBe(false);
+    });
+
     it("holds the final frame until reset", () => {
         const { states, root, update } = setup();
         states.send("fall");
