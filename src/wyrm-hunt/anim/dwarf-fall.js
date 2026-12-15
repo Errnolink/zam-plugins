@@ -12,7 +12,7 @@ export function dwarfClips(clips, index) {
 export function dwarfFall(d, from, now, variant) {
     const takes = falls.dwarves[d.index];
     variant ??= Math.floor(Math.random() * takes.length);
-    const { positions, roll } = takes[variant];
+    const { positions, roll, pitch, pivot } = takes[variant];
     const offset = d.figure.position.clone().sub(from);
     const sector = Math.PI / 3;
     const angle = Math.round(Math.atan2(offset.x, offset.z) / sector) * sector;
@@ -32,17 +32,19 @@ export function dwarfFall(d, from, now, variant) {
         const i = Math.floor(frame);
         const j = Math.min(i + 1, last);
         const k = frame - i;
-        const turn = smooth(t / 0.55);
+        const turn = pivot[i] + k * (pivot[j] - pivot[i]);
         d.yaw = turnAngle(startYaw, yaw, turn);
         const tilt = roll[i] + k * (roll[j] - roll[i]);
-        d.root.rotation.set(startTilt * (1 - turn), d.yaw, startRoll * (1 - turn) + tilt);
+        const lean = pitch[i] + k * (pitch[j] - pitch[i]);
+        d.root.rotation.set(startTilt * (1 - turn) + lean, d.yaw, startRoll * (1 - turn) + tilt);
         d.base.position.y = -0.12 * smooth((t - 0.17) / 0.42);
         d.base.visible = t < 0.59;
         local.fromArray(positions, i * 3);
         const x = local.x + k * (positions[j * 3] - local.x);
         const y = local.y + k * (positions[j * 3 + 1] - local.y);
         const z = local.z + k * (positions[j * 3 + 2] - local.z);
-        d.root.position.copy(start).multiplyScalar(1 - turn).addScaledVector(away, -x).addScaledVector(tangent, z);
+        const transfer = smooth((t - 0.12) / 0.29);
+        d.root.position.copy(start).multiplyScalar(1 - transfer).addScaledVector(away, -x).addScaledVector(tangent, z);
         d.root.position.y = y;
         return frame >= last;
     };

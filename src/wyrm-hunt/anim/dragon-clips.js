@@ -140,44 +140,44 @@ export const rear = {
 };
 
 /** When a bite's jaws reach the dwarf (or his shield), in seconds into the clip; the board makes him react then. */
-export const BITE_CONTACT = 0.53;
-export const BLOCK_CONTACT = 0.43;
+export const BITE_CONTACT = 0.5;
+export const BLOCK_CONTACT = 0.4;
 /** When the jaws let go of a bitten dwarf after the thrash; the board throws him back then. */
-export const BITE_RELEASE = 0.94;
+export const BITE_RELEASE = 0.76;
 
 function bitePose(t, rig, blocked) {
-    const coil = keys(t, [[0, 0], [0.18, 1], [0.44, 0]]);
+    const coil = keys(t, [[0, 0], [0.19, 1], [0.38, 0]]);
     const lunge = blocked
-        ? keys(t, [[0.12, 0], [BLOCK_CONTACT, 0.94], [0.79, 0]])
-        : keys(t, [[0.15, 0], [BITE_CONTACT, 1], [0.78, 0.96], [BITE_RELEASE, 0.98], [1.45, 0]]);
-    const recoil = blocked ? keys(t, [[BLOCK_CONTACT, 0], [0.69, 1], [1.3, 0]]) : 0;
+        ? keys(t, [[0.13, 0], [BLOCK_CONTACT, 0.91], [0.66, 0.33], [1, 0]])
+        : keys(t, [[0.18, 0], [BITE_CONTACT, 1], [0.68, 0.985], [BITE_RELEASE, 0.97], [1.23, 0]]);
+    const recoil = blocked ? keys(t, [[BLOCK_CONTACT, 0], [0.66, 1], [1.12, 0]]) : 0;
     const open = blocked
-        ? keys(t, [[0, 0.1], [0.25, 0.8], [BLOCK_CONTACT, 0.62], [0.59, 0.05], [0.86, 0.26], [1.3, 0.1]])
-        : keys(t, [[0, 0.1], [0.29, 0.86], [0.43, 0.78], [0.59, 0.04], [0.81, 0.05], [0.99, 0.5], [1.38, 0.1]]);
-    const tug = blocked ? 0 : keys(t, [[0.52, 0], [0.69, 1], [0.89, -0.32], [1.12, 0]]);
+        ? keys(t, [[0, 0.1], [0.27, 0.79], [BLOCK_CONTACT, 0.65], [0.55, 0.17], [0.74, 0.3], [1.12, 0.1]])
+        : keys(t, [[0, 0.1], [0.31, 0.86], [0.41, 0.79], [0.55, 0.13], [0.68, 0.12], [0.82, 0.55], [1.22, 0.1]]);
+    const tug = blocked ? 0 : keys(t, [[BITE_CONTACT, 0], [0.67, 1], [0.92, 0]]);
     stand(rig, {
-        forward: -0.09 * coil + 0.13 * lunge - 0.08 * recoil,
+        forward: -0.09 * coil + 0.13 * lunge - 0.045 * recoil,
         pitch: 0.1 * coil - 0.14 * lunge + 0.08 * recoil,
         roll: -0.035 * tug,
         breath: 0.7 * coil,
         step: lunge,
         neck: [0.055 * tug - 0.085 * recoil, -0.04 * coil - 0.29 * lunge + 0.04 * tug, -0.06 * coil + 0.44 * lunge - 0.03 * recoil],
         rise: -0.16 * lunge,
-        head: { pitch: -0.23 * coil - 0.19 * lunge + 0.18 * recoil, yaw: -0.18 * recoil, roll: 0.12 * recoil },
+        head: { pitch: -0.17 * coil - 0.22 * lunge + 0.09 * recoil, yaw: -0.15 * recoil, roll: 0.12 * recoil },
         jaw: open,
     });
     const target = BITE_AT.clone();
-    const approach = blocked ? 0 : keys(t, [[0.18, 0], [0.37, 1], [0.54, 0]]);
-    target.x = rig.mid - (blocked ? 0.05 : 0.21) * lunge - 0.1 * approach;
-    target.y += (blocked ? 0.23 : -0.03) + 0.055 * tug;
-    target.z -= (blocked ? 0.43 : 0.005) + 0.02 * tug + 0.18 * approach;
+    const approach = blocked ? 0 : keys(t, [[0.2, 0], [0.36, 1], [BITE_CONTACT, 0]]);
+    target.x = rig.mid - (blocked ? 0.06 : 0.18) * lunge - 0.09 * approach;
+    target.y += (blocked ? 0.075 : -0.095) + 0.04 * tug;
+    target.z += (blocked ? -0.46 : 0.03) - 0.035 * tug - 0.28 * approach;
     rig.reach(target, lunge);
     rig.twistHead(0.18 * tug - 0.15 * recoil);
     rig.tail({ sway: 0.07 * lunge - 0.04 * recoil });
 }
 
-export const bite = { name: "bite", duration: 1.5, loop: false, pose: (t, rig) => bitePose(t, rig, false) };
-export const biteBlocked = { name: "biteBlocked", duration: 1.3, loop: false, pose: (t, rig) => bitePose(t, rig, true) };
+export const bite = { name: "bite", duration: 1.3, loop: false, pose: (t, rig) => bitePose(t, rig, false) };
+export const biteBlocked = { name: "biteBlocked", duration: 1.15, loop: false, pose: (t, rig) => bitePose(t, rig, true) };
 
 /** A bite that follows the rear skips the clip's own wind-up (its first BITE_FROM_REAR seconds). */
 export const BITE_FROM_REAR = 0.17;
@@ -214,7 +214,7 @@ export const breathe = {
     loop: false,
     pose(t, rig) {
         const draw = keys(t, [[0, 0], [0.15, 1], [0.39, 0]]);
-        const thrust = keys(t, [[0.12, 0], [0.46, 1], [1.27, 1], [1.6, 0]]);
+        const thrust = keys(t, [[0.1, 0], [0.48, 1], [1.27, 1], [1.6, 0]]);
         stand(rig, {
             forward: -0.08 * draw + 0.11 * thrust,
             pitch: 0.14 * draw - 0.12 * thrust,
@@ -222,10 +222,10 @@ export const breathe = {
             breath: 0.8 * draw,
             neck: [0, 0.06 * draw - 0.36 * thrust, 0.02 * draw + 0.18 * thrust],
             rise: -0.12 * thrust,
-            head: { pitch: 0.28 * draw - 0.31 * thrust },
+            head: { pitch: 0.28 * draw + 0.16 * thrust, yaw: 0.02 * thrust },
             jaw: keys(t, [[0, 0.25], [0.36, 0.72], [1.24, 0.72], [1.52, 0]]),
         });
-        rig.reach(V(rig.mid, 0.9, 0.68), thrust);
+        rig.reach(V(rig.mid, 0.74, 0.78), thrust);
         rig.tail({ sway: 0.04 * draw - 0.06 * thrust });
     },
 };

@@ -47,18 +47,21 @@ export class Hinge {
 
 export function footprint(root) {
     const p = new Vector3();
-    let floor = Infinity, left = Infinity, right = -Infinity, front = -Infinity, back = Infinity;
+    let floor = Infinity, floorZ = 0, left = Infinity, right = -Infinity, front = -Infinity, back = Infinity;
     root.updateMatrixWorld(true);
     root.traverseVisible((mesh) => {
         if (!mesh.isMesh) return;
         for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
             mesh.getVertexPosition(i, p).applyMatrix4(mesh.matrixWorld);
-            floor = Math.min(floor, p.y);
+            if (p.y < floor) {
+                floor = p.y;
+                floorZ = p.z;
+            }
             left = Math.min(left, p.x);
             right = Math.max(right, p.x);
             front = Math.max(front, p.z);
             back = Math.min(back, p.z);
         }
     });
-    return { floor, left, right, front, back };
+    return { floor, floorZ, left, right, front, back };
 }

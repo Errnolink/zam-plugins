@@ -65,6 +65,19 @@ function bezier(p0, p1, p2, p3, count) {
     return out;
 }
 
+export function reachNeck(bones, tip, target, weight) {
+    if (weight <= 0) return;
+    const skull = bones.SkullControl;
+    const look = skull.getWorldQuaternion(new THREE.Quaternion());
+    const goal = pos(skull).addScaledVector(target.clone().sub(tip), weight);
+    const current = new THREE.Vector3();
+    for (let it = 0; it < 12; it++) {
+        if (pos(skull, current).distanceToSquared(goal) < 0.000025) break;
+        for (let i = NECK.length - 2; i >= 0; i--) aim(bones[NECK[i]], pos(skull, current), goal, (5 - i) * 0.1);
+    }
+    setWorldQuaternion(skull, look);
+}
+
 /**
  * A damped spring towards a moving goal, for follow-through: a tail or wing tip that lags
  * behind the body and overshoots a little when it stops. `stiffness` is its natural
@@ -240,19 +253,7 @@ export class DragonRig {
      * reach (1).
      */
     reach(target, weight = 1) {
-        if (weight <= 0) return;
-        const skull = this.B.SkullControl;
-        const look = skull.getWorldQuaternion(new THREE.Quaternion());
-        // with the head's direction kept, the mouth reaches the target when the skull reaches this
-        const goal = target.clone().sub(this.mouth().sub(pos(skull)));
-        goal.lerp(pos(skull), 1 - weight);
-        const chain = NECK.slice(0, -1);
-        const share = [0.5, 0.4, 0.3, 0.2, 0.1];
-        for (let it = 0; it < 12; it++) {
-            for (let i = chain.length - 1; i >= 0; i--) aim(this.B[chain[i]], pos(skull), goal, share[i]);
-            if (pos(skull).distanceTo(goal) < 0.005) break;
-        }
-        setWorldQuaternion(skull, look);
+        if (weight > 0) reachNeck(this.B, this.mouth(), target, weight);
     }
 
     /**

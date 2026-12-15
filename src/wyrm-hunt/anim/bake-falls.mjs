@@ -94,6 +94,18 @@ function dragonTake(dragon, pose, variant) {
     return { tracks, positions };
 }
 
+function restingPitch(root, spine) {
+    let low = -0.55, high = 0.65;
+    const centre = new Vector3();
+    for (let pass = 0; pass < 8; pass++) {
+        root.rotation.x = (low + high) / 2;
+        const { floorZ } = footprint(root);
+        if (floorZ < spine.getWorldPosition(centre).z) low = root.rotation.x;
+        else high = root.rotation.x;
+    }
+    return (low + high) / 2;
+}
+
 function dwarfTake(body, pose, variant) {
     const { root, bones: B } = body;
     const side = variant % 2 ? -1 : 1;
@@ -109,15 +121,22 @@ function dwarfTake(body, pose, variant) {
     const tracks = {};
     const positions = [];
     const roll = [];
-    let angle = 0, speed = 0, y = 0.09, vy = 0;
+    const pitch = [];
+    const pivot = [];
+    const support = [];
+    const heel = side > 0 ? B.footr : B.footl;
+    const shoulder = side > 0 ? B.upperarmr : B.upperarml;
+    const frames = Math.round(1.5 * FPS);
+    let angle = 0, speed = 0;
     const limit = 1.14 + bias * 0.12;
+    const archer = !!root.getObjectByName("2H_Crossbow");
     const gear = [B.handslotl, B.handslotr].flatMap((slot) => slot.children.filter((m) => m.isMesh).map((mesh) => {
         mesh.geometry.computeBoundingBox();
         mesh.updateMatrix();
         const local = mesh.geometry.boundingBox.getCenter(new Vector3()).applyMatrix4(mesh.matrix).normalize();
         return { slot, local };
     }));
-    for (let frame = 0; frame <= 45; frame++) {
+    for (let frame = 0; frame <= frames; frame++) {
         const t = frame * dt;
         pose(t);
         const loose = ease((t - 0.14) / 0.42);
@@ -133,10 +152,17 @@ function dwarfTake(body, pose, variant) {
         root.position.set(0, 0, 0);
         root.updateMatrixWorld(true);
         for (const [release, joint] of joints) {
-            if (t >= release + bias * 0.025) joint.step(dt, 0.035 - y);
-            record(tracks, joint.bone);
+            if (t >= release + bias * 0.025) joint.step(dt, -0.055);
         }
         turn(B.head, Y, side * (0.23 + 0.08 * bias) * loose);
+        const settle = ease((t - 0.29) / 0.35);
+        for (const s of ["l", "r"]) {
+            const sign = s === "l" ? 1 : -1;
+            const thigh = B["upperleg" + s], shin = B["lowerleg" + s];
+            aimBone(thigh, shin, vector(sign * 0.16, -0.55, 1), settle * 0.7);
+            aimBone(shin, B["foot" + s], vector(sign * 0.1, -0.68, 1), settle * 0.85);
+        }
+        for (const [, joint] of joints) record(tracks, joint.bone);
         record(tracks, B.head);
         for (const s of ["l", "r"]) {
             const sign = s === "l" ? 1 : -1;
@@ -152,10 +178,25 @@ function dwarfTake(body, pose, variant) {
             const dir = vector(-hand.x * 0.55, 0.1 - hand.y, 0.45);
             const delta = new Quaternion().setFromUnitVectors(local.clone().applyQuaternion(q), dir);
             const goal = slot.parent.getWorldQuaternion(new Quaternion()).invert().multiply(delta).multiply(q);
-            slot.quaternion.slerp(goal, loose);
+            slot.quaternion.slerp(goal, archer ? 1 : loose);
             record(tracks, slot);
         }
+        roll.push(round(side * angle));
+    }
+    const restPitch = restingPitch(root, B.spine);
+    const channels = Object.entries(tracks).map(([name, values]) => [B[name], values]);
+    let edge, centre, y = 0.09, vy = 0;
+    for (let frame = 0; frame <= frames; frame++) {
+        const t = frame * dt;
+        pose(t);
+        for (const [bone, values] of channels) bone.quaternion.fromArray(values, frame * 4);
+        pitch.push(round(restPitch * ease((t - 0.32) / 0.33)));
+        root.rotation.set(pitch[frame], 0, roll[frame]);
         const { floor, left, right, front, back } = footprint(root);
+        if (frame === frames) {
+            edge = Math.max(0.64 + (left + right) / 2, 0.433 + right);
+            centre = bias * 0.04 - (front + back) / 2;
+        }
         const sink = ease((t - 0.17) / 0.42);
         const ground = 0.09 * (1 - sink) + 0.006 - floor;
         vy -= 9.81 * dt;
@@ -164,12 +205,25 @@ function dwarfTake(body, pose, variant) {
             y = ground;
             vy = Math.max(0, -vy * 0.12);
         }
-        const slide = ease((t - 0.04) / 0.83);
-        const edge = Math.max(0.64 + (left + right) / 2, 0.433 + right);
-        positions.push(round(-slide * edge), round(y), round(slide * (bias * 0.04 - (front + back) / 2)));
-        roll.push(round(side * angle));
+        pivot.push(round(ease((t - 0.1) / 0.43)));
+        const twist = (1 - pivot[frame]) * Math.PI / 2;
+        const foot = heel.getWorldPosition(new Vector3()).applyAxisAngle(Y, twist);
+        const arm = shoulder.getWorldPosition(new Vector3()).applyAxisAngle(Y, twist);
+        support.push({ foot, arm, y });
     }
-    return { tracks, positions, roll };
+    const anchor = support[0].foot;
+    const rest = support[frames].arm;
+    const drop = support[0].arm.y - anchor.y;
+    const landed = rest.y - support[frames].foot.y;
+    let load = 0;
+    for (const { foot, arm, y } of support) {
+        const descent = (drop - (arm.y - foot.y)) / (drop - landed);
+        load = Math.max(load, ease((descent - 0.12) / 0.88));
+        const x = (anchor.x - foot.x) * (1 - load) + (rest.x - arm.x - edge) * load;
+        const z = (anchor.z - foot.z) * (1 - load) + (rest.z - arm.z + centre) * load;
+        positions.push(round(x), round(y), round(z));
+    }
+    return { tracks, positions, roll, pitch, pivot };
 }
 
 export async function bakeFalls(cached) {

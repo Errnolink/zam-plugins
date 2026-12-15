@@ -3,10 +3,11 @@
 
 import * as THREE from "three";
 import { DWARF_IDLE, DWARF_SHIELD, DWARF_HEIGHT, buildDwarfFigure, mouthTip, upperJawTip } from "./models.js";
-import { turnAngle, yawTowards, smooth, hexCentre, aimBone } from "./geometry.js";
+import { turnAngle, yawTowards, smooth, hexCentre, aimBone, rotateWorld, AXIS_Y } from "./geometry.js";
 import { dwarfPlayer } from "../anim/dwarf-player.js";
 import { dwarfClips, dwarfFall } from "../anim/dwarf-fall.js";
 import { BITE_CONTACT, BLOCK_CONTACT, BITE_RELEASE } from "../anim/dragon-clips.js";
+import { reachNeck } from "../anim/rig.js";
 
 // a dwarf diving under fire is flat after DIVE_DOWN seconds, and takes DIVE_UP to stand again
 const DIVE_DOWN = 0.25;
@@ -22,7 +23,8 @@ export const dwarfMethods = {
             figure.visible = false;
             this.scene.add(figure);
             const player = dwarfPlayer(new THREE.AnimationMixer(root), clips[i], DWARF_IDLE[i]);
-            return { figure, root, base, bones, player, index: i };
+            const bitePose = [bones.chest, bones.head, bones.upperarml, bones.lowerarml].map((bone) => [bone, new THREE.Quaternion()]);
+            return { figure, root, base, bones, player, index: i, bitePose };
         };
         this.dwarves = this.options.dwarves.map((info, i) => {
             const d = build(i, info);
@@ -255,6 +257,10 @@ export const dwarfMethods = {
         for (let i = 0; i < this.dwarves.length; i++) {
             const d = this.dwarves[i];
             if (!d.figure.visible) continue;
+            if (d.bracing) {
+                for (const [bone, rotation] of d.bitePose) bone.quaternion.copy(rotation);
+                d.bracing = false;
+            }
             if (d.player.state === "fallen") {
                 if (d.lie) {
                     d.player.update(dt);
@@ -306,11 +312,10 @@ export const dwarfMethods = {
             if (d.knock) {
                 d.knock.t += dt;
                 const s = d.knock.strength;
-                const k = Math.sin(Math.PI * Math.min(1, d.knock.t / 0.9)) * (1 - Math.min(1, d.knock.t / 0.9) * 0.3);
-                // a weaker push (a blocked bite) braces and trembles instead of tipping over
-                const tremble = s < 1 ? Math.sin(d.knock.t * 70) * 0.025 * k : 0;
+                const phase = d.knock.t / 0.9;
+                const k = phase < 0.25 ? 1 - (1 - phase * 4) ** 2 : 1 - smooth((phase - 0.25) / 0.75);
                 const release = 1 - smooth(d.knock.t / 0.2);
-                const offset = 0.22 * s * k + tremble;
+                const offset = 0.19 * s * k;
                 body.position.x = d.knock.start.x * release + d.knock.away.x * offset;
                 body.position.z = d.knock.start.z * release + d.knock.away.z * offset;
                 body.rotation.x = -0.35 * s * k;
@@ -324,7 +329,7 @@ export const dwarfMethods = {
                 const sh = d.shake;
                 sh.t += dt;
                 const held = Math.sin(Math.PI * Math.min(1, sh.t / sh.len));
-                body.rotation.z = 0.14 * held * Math.sin((sh.t / sh.len) * Math.PI * 2);
+                body.rotation.z = 0.115 * held;
                 if (sh.t >= sh.len) {
                     d.shake = null;
                     body.rotation.z = 0;
@@ -339,7 +344,7 @@ export const dwarfMethods = {
             if (d.block) {
                 d.block.t += dt;
                 const brace = smooth(d.block.t / 0.2) * (1 - smooth((d.block.t - d.block.len + 0.18) / 0.18));
-                const lift = d.block.fire ? 0.3 : 0.62;
+                const lift = d.block.fire ? 0.3 : 0.34 + 0.38 * Math.sin(Math.PI * smooth((d.block.t - 0.06) / 0.27));
                 const up = new THREE.Vector3(-0.43, lift, 1).normalize().applyQuaternion(body.quaternion);
                 aimBone(d.bones.lowerarml, d.bones.wristl, up, brace);
                 if (d.block.t >= d.block.len) this.playDwarf(i, DWARF_IDLE[i], { loop: true });
@@ -356,36 +361,43 @@ export const dwarfMethods = {
     alignBite(d, bite) {
         const at = bite.blocked ? BLOCK_CONTACT : BITE_CONTACT;
         const end = bite.blocked ? at : BITE_RELEASE;
-        const weight = smooth((bite.t - at + 0.22) / 0.22) * (1 - smooth((bite.t - end) / (bite.blocked ? 0.1 : 0.13)));
-        if (!d.knock) d.root.position.x = d.root.position.z = 0;
+        const lead = bite.blocked ? 0.14 : 0.2;
+        const approach = smooth((bite.t - at + lead) / lead);
+        const weight = approach * (1 - smooth((bite.t - end) / (bite.blocked ? 0.075 : 0.12)));
         if (!weight) return;
         const bones = this.dragon.bones;
-        const origin = bones.Spine005.getWorldPosition(new THREE.Vector3());
         const tip = bite.blocked ? upperJawTip(bones) : mouthTip(bones);
         const point = bite.blocked ? d.root.getObjectByName("Barbarian_Round_Shield") : d.bones.upperarml;
-        const contact = point.getWorldPosition(new THREE.Vector3());
-        const toward = this.dragon.figure.position.clone().sub(d.figure.position).setY(0).normalize();
-        contact.addScaledVector(toward, bite.blocked ? 0.035 : 0.09);
         if (!bite.blocked) {
-            contact.y -= 0.1;
-            contact.x += toward.z * 0.08;
-            contact.z -= toward.x * 0.08;
+            for (const [bone, rotation] of d.bitePose) rotation.copy(bone.quaternion);
+            d.bracing = true;
+            const shoulders = point.getWorldPosition(new THREE.Vector3()).sub(d.bones.upperarmr.getWorldPosition(new THREE.Vector3()));
+            const yaw = Math.atan2(-shoulders.z, shoulders.x);
+            const braceYaw = turnAngle(yaw, d.yaw - 0.66, weight) - yaw;
+            rotateWorld(d.bones.chest, AXIS_Y, braceYaw);
+            rotateWorld(d.bones.head, AXIS_Y, -braceYaw);
+            d.bones.head.rotateZ(0.18 * weight);
+            if (!d.knock) {
+                d.root.position.set(0, 0, 0.16 * approach).applyQuaternion(d.root.quaternion);
+                d.root.position.y = 0.09;
+            }
+        }
+        const contact = point.getWorldPosition(new THREE.Vector3());
+        if (bite.blocked) {
+            contact.add(new THREE.Vector3(0, 0.04, 0.035).applyQuaternion(d.root.quaternion));
+        } else {
             const brace = new THREE.Vector3(0.45, -0.8, DWARF_SHIELD[d.index] ? 0.12 : 0.65).normalize().applyQuaternion(d.root.quaternion);
             aimBone(d.bones.upperarml, d.bones.lowerarml, brace, weight);
             if (DWARF_SHIELD[d.index]) {
                 const down = new THREE.Vector3(0.12, -1, -0.26).normalize().applyQuaternion(d.root.quaternion);
                 aimBone(d.bones.lowerarml, d.bones.wristl, down, weight);
             }
+            contact.lerp(d.bones.lowerarml.getWorldPosition(new THREE.Vector3()), 0.24);
+            contact.add(new THREE.Vector3(0.055, -0.024, 0.068).applyQuaternion(d.root.quaternion));
+            const avoid = Math.sin(Math.PI * approach);
+            contact.add(new THREE.Vector3(0.14, -0.08, 0.21).applyQuaternion(d.root.quaternion).multiplyScalar(avoid));
         }
-        const direction = contact.clone().sub(origin).normalize();
-        const rotation = new THREE.Quaternion().setFromUnitVectors(tip.sub(origin).normalize(), direction);
-        const parent = bones.Spine005.parent.getWorldQuaternion(new THREE.Quaternion());
-        rotation.slerp(new THREE.Quaternion(), 1 - weight);
-        bones.Spine005.quaternion.premultiply(parent.clone().invert().multiply(rotation).multiply(parent));
-        if (!bite.blocked && !d.knock) {
-            const offset = mouthTip(bones).sub(contact).setY(0).clampLength(0, 0.085);
-            d.root.position.addScaledVector(offset, weight);
-        }
+        reachNeck(bones, tip, contact, weight);
     },
 
     /**
@@ -397,6 +409,7 @@ export const dwarfMethods = {
         const d = this.dwarves[i];
         this.lowerShield(d);
         d.move = d.knock = d.shake = d.duck = d.lunge = null;
+        d.bracing = false;
         d.lie = dwarfFall(d, this.dragon.figure.position, now, variant);
         if (now) {
             d.lie();
@@ -408,6 +421,7 @@ export const dwarfMethods = {
     standUp(d) {
         this.lowerShield(d);
         d.lie = d.move = d.knock = d.shake = d.duck = d.lunge = d.meet = d.highFive = null;
+        d.bracing = false;
         d.player.reset();
         d.base.position.y = 0;
         d.base.visible = true;

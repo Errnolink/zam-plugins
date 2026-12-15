@@ -82,7 +82,6 @@ export const dragonMethods = {
         const D = this.dragon;
         if (!D.figure.visible) return;
         const B = D.bones;
-        const t = this.time;
         // the net shows once the dragon has landed and the Netter's throw has reached it (see play)
         const netted = !!(this.view && this.view.dragon && this.view.dragon.netted) && !D.move && this.time >= D.netAt;
         D.figure.getObjectByName("net").visible = netted;
@@ -164,7 +163,7 @@ export const dragonMethods = {
             const a = D.act;
             a.t += dt;
             for (const e of a.events || [])
-                if (!e.done && a.t >= e.at) {
+                if (!e.done && a.t + 1e-8 >= e.at) {
                     e.done = true;
                     e.run();
                 }
@@ -185,11 +184,11 @@ export const dragonMethods = {
         if (D.hurt > 0) {
             D.hurt = Math.max(0, D.hurt - dt);
             // a deep red glow, not so bright that the whole dragon turns orange
-            const glow = D.hurtRed ? D.hurt * 0.7 : 0;
+            const glow = D.hurtRed ? D.hurt * D.hurt * 0.5 : 0;
             for (const mat of D.materials)
                 if (mat.name !== "Yellow")
                     mat.emissive.setRGB(glow, glow * 0.05, 0);
-            D.model.position.x = Math.sin(t * 60) * 0.04 * D.hurt;
+            D.model.position.x = D.hurtRed ? Math.sin((0.6 - D.hurt) * 23) * 0.04 * D.hurt : 0;
         }
 
         if (D.fall > 0) this.dragonFall(dt);
@@ -284,7 +283,7 @@ export const dragonMethods = {
         const events = [];
         if (blocked) {
             // the shield comes up while the jaws are on their way
-            events.push({ at: BLOCK_CONTACT - 0.26, run: () => this.blockDwarf(target) });
+            events.push({ at: BLOCK_CONTACT - 0.2, run: () => this.blockDwarf(target) });
             events.push({
                 at: BLOCK_CONTACT,
                 run: () => {
@@ -352,7 +351,7 @@ export const dragonMethods = {
         D.targetYaw = yawTowards(D.figure.position, far);
         // a dragon that has drawn its breath already breathes out sooner
         const t = CLIP_START_AFTER[D.states.current + ">breathe"] || 0;
-        const start = 0.5 - t;
+        const start = 0.54 - t;
         D.act = { kind: "fire", t, dir };
         D.states.send("breathe");
         const reach = far.clone().sub(D.figure.position).setY(0).normalize();
@@ -360,7 +359,7 @@ export const dragonMethods = {
         line.sort((a, b) => a.pos.dot(reach) - b.pos.dot(reach));
         const reactions = fireReactions(line.map(({ f }) => f.t === "block"));
         const last = line.at(-1);
-        const shield = reactions.at(-1) === "deflect" ? last.pos.clone().addScaledVector(reach, -0.31).setY(0.68) : null;
+        const shield = reactions.at(-1) === "deflect" ? last.pos.clone().addScaledVector(reach, -0.31).setY(0.76) : null;
         for (const [k, { f }] of line.entries()) {
             if (reactions[k] === "duck") this.duckDwarf(f.target, 1.18);
             if (reactions[k] === "deflect") this.blockDwarf(f.target, 1.18);
