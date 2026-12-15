@@ -531,6 +531,8 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         c.maxPolarAngle = 1.2;
         c.target.set(0, 0, 0);
         this.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+        c.addEventListener("start", () => (this.cameraMoving = true));
+        c.addEventListener("end", () => (this.cameraMoving = false));
         this.controls = c;
         this.addSmoothZoom();
     }
@@ -601,9 +603,13 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
 
     /** Lowers or raises the board's resolution with the frame rate (see board/resolution.js). */
     adjustResolution(ms) {
-        const ratio = this.resolution.sample(ms);
-        if (!ratio) return;
-        this.renderer.setPixelRatio(ratio);
+        // frames are judged at the resolution they were drawn at
+        if (!this.nextRatio) this.nextRatio = this.resolution.sample(ms);
+        // a change remakes the post-processing buffers, which holds up a frame: it waits
+        // until the player stops turning or zooming the camera
+        if (!this.nextRatio || this.cameraMoving || this.zoomGoal !== null) return;
+        this.renderer.setPixelRatio(this.nextRatio);
+        this.nextRatio = null;
         this.resize();
         this.useFxaa();
     }
