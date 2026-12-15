@@ -63,6 +63,17 @@ const PAN_LIMIT = 2.6;
 // status and hunt timer at the top. A tall screen has more HUD above the board.
 const PORTRAIT_SHIFT = 0.07;
 const LANDSCAPE_SHIFT = 0.02;
+// ms without wheel events that end a touchpad gesture
+const WHEEL_GESTURE_GAP = 250;
+
+/**
+ * Whether a wheel event looks like a two-finger drag on a touchpad. A mouse wheel turns in
+ * notches of about 100 pixels, straight up or down; a touchpad starts a drag in small steps,
+ * and sideways too.
+ */
+function isTouchpadDrag(e) {
+    return e.deltaMode === 0 && (e.deltaX !== 0 || Math.abs(e.deltaY) < 50);
+}
 
 /**
  * Creates the board inside `stage` and resolves once the models are loaded.
@@ -109,6 +120,7 @@ class Board {
         this.obstacles = [];
         this.addControls();
         this.addLights();
+        this.addSky();
         this.addValley(m);
         this.addBoardHexes();
         this.addDragon(m);
@@ -420,6 +432,21 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
             }
         }
         this.mergeValley();
+        this.addUnderground();
+    }
+
+    /**
+     * Dark earth under the tiles, so the gaps between them show soil, not the sky. It reaches
+     * just past the outermost ring, whose mountains hide its edge from the camera.
+     */
+    addUnderground() {
+        const ground = new THREE.Mesh(
+            new THREE.CircleGeometry((VALLEY_RADIUS + 1) * SQRT3, 48),
+            new THREE.MeshBasicMaterial({ color: "#1f2414" }),
+        );
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.y = -0.15;
+        this.scene.add(ground);
     }
 
     /** Dark edges around the playable hexes, and the highlight layer for targets and hover. */
@@ -506,9 +533,11 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
 
     setTheme(dark) {
         this.dark = dark;
-        const sky = new THREE.Color(dark ? "#141b22" : "#c9d6dc");
-        this.scene.background = sky;
-        this.scene.fog = new THREE.Fog(sky, 16, 34);
+        const { top, horizon } = this.sky.material.uniforms;
+        top.value.set(dark ? "#1b3152" : "#5b8fc9");
+        horizon.value.set(dark ? "#4a6684" : "#c9d6dc");
+        // the far valley fades into the sky at the horizon
+        this.scene.fog = new THREE.Fog(horizon.value, 16, 34);
         this.fitFog();
         this.hemi.intensity = dark ? 1.3 : 1.8;
     }
@@ -534,15 +563,22 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         c.addEventListener("start", () => (this.cameraMoving = true));
         c.addEventListener("end", () => (this.cameraMoving = false));
         this.controls = c;
-        this.addSmoothZoom();
+        this.addWheel();
     }
 
     /**
-     * The wheel sets a zoom goal and the camera glides to it over a few frames, like smooth
-     * scrolling in a browser. A pinch still zooms directly through the orbit controls.
+     * The browser reports a mouse wheel, a touchpad's two-finger drag and its pinch all as
+     * wheel events. A two-finger drag turns the camera like a right-drag. A pinch zooms as far
+     * as the fingers spread or close, at once. The wheel sets a zoom goal, and the camera
+     * glides to it over a few frames, like smooth scrolling in a browser. A pinch on a touch
+     * screen zooms through the orbit controls.
      */
-    addSmoothZoom() {
+    addWheel() {
         this.zoomGoal = null;
+        // the events of one gesture come less than WHEEL_GESTURE_GAP ms apart; from its first
+        // touchpad-like event on, the gesture turns the camera
+        let lastWheel = -Infinity;
+        let turning = false;
         // capture on the stage runs before the orbit controls' own wheel listener on the canvas
         this.stage.addEventListener(
             "wheel",
@@ -550,9 +586,31 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
                 if (e.target !== this.canvas) return;
                 e.preventDefault();
                 e.stopPropagation();
-                const pixels = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+                if (e.timeStamp - lastWheel > WHEEL_GESTURE_GAP) turning = false;
+                lastWheel = e.timeStamp;
+                // a pinch arrives with the Ctrl key set
+                turning = !e.ctrlKey && (turning || isTouchpadDrag(e));
+                if (turning) {
+                    // the fingers scroll the page the opposite way they move; the board turns with them.
+                    // The turn waits for the frame's update, as a right-drag's does: the public
+                    // rotateLeft() updates at once, and several events in one frame would each
+                    // apply the damping again, so the speed would follow the event rate.
+                    const turn = (2 * Math.PI) / this.height;
+                    this.controls._rotateLeft(-e.deltaX * turn);
+                    this.controls._rotateUp(-e.deltaY * turn);
+                    return;
+                }
                 const c = this.controls;
                 const current = this.zoomGoal ?? this.camera.position.distanceTo(c.target);
+                if (e.ctrlKey) {
+                    // a pinch's delta is the change in scale in percent, negative while the
+                    // fingers spread: the board grows or shrinks by that much
+                    const scale = 1 - e.deltaY / 100;
+                    this.zoomGoal = THREE.MathUtils.clamp(current / scale, c.minDistance, c.maxDistance);
+                    this.stepZoom(Infinity);
+                    return;
+                }
+                const pixels = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
                 this.zoomGoal = THREE.MathUtils.clamp(current * Math.exp(pixels * 0.0012), c.minDistance, c.maxDistance);
             },
             { capture: true, passive: false },
