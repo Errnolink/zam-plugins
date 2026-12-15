@@ -543,10 +543,47 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
     }
 
     /**
-     * Right-drag (or one finger) turns the camera around the board centre; the wheel (or a
-     * pinch) zooms. Two fingers also slide the view across the board, within PAN_LIMIT of its
-     * centre, for action at the edge of a phone screen. Left clicks and taps stay free for
-     * picking hexes.
+     * A dome around the valley: blue overhead, paler at the horizon, fading to black below
+     * it. It moves with the camera, so the camera never reaches its edge.
+     */
+    addSky() {
+        const material = new THREE.ShaderMaterial({
+            uniforms: { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() } },
+            vertexShader: `
+                varying vec3 vDirection;
+                void main() {
+                    vDirection = position;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                }`,
+            fragmentShader: `
+                uniform vec3 top;
+                uniform vec3 horizon;
+                varying vec3 vDirection;
+                void main() {
+                    float up = normalize(vDirection).y;
+                    vec3 above = mix(horizon, top, pow(max(up, 0.0), 0.6));
+                    gl_FragColor = vec4(mix(above, vec3(0.0), smoothstep(0.0, 0.3, -up)), 1.0);
+                }`,
+            side: THREE.BackSide,
+            depthWrite: false,
+            depthTest: false,
+        });
+        this.sky = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), material);
+        this.sky.frustumCulled = false;
+        // drawn first, behind everything
+        this.sky.renderOrder = -1;
+        this.sky.onBeforeRender = (renderer, scene, camera) => {
+            this.sky.position.copy(camera.position);
+            this.sky.updateMatrixWorld();
+        };
+        this.scene.add(this.sky);
+    }
+
+    /**
+     * Right-drag (or one finger, or two fingers on a touchpad) turns the camera around the
+     * board centre; the wheel (or a pinch) zooms. Two fingers on a touch screen also slide the
+     * view across the board, within PAN_LIMIT of its centre, for action at the edge of a phone
+     * screen. Left clicks and taps stay free for picking hexes.
      */
     addControls() {
         const c = new OrbitControls(this.camera, this.canvas);
