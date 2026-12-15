@@ -9,8 +9,8 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { loadModels, buildDragon } from "../board/models.js";
 import { bakeClip } from "./bake.js";
 import { checkClip } from "./check.js";
-import { CLIP_START_AFTER, DRAGON_CLIPS } from "./dragon-clips.js";
-import { dragonStates } from "./dragon-states.js";
+import { DRAGON_CLIPS } from "./dragon-clips.js";
+import { dragonPlayer } from "./dragon-player.js";
 import { DragonRig } from "./rig.js";
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -74,6 +74,7 @@ const VIEWS = {
     side: { eye: [4.4, 1.4, 0.2], at: [0, 0.75, 0.2] },
     right: { eye: [-4.4, 1.4, 0.2], at: [0, 0.75, 0.2] },
     front: { eye: [1.6, 1.6, 4.0], at: [0, 0.75, 0.3] },
+    span: { eye: [1.3, 3.2, 7.1], at: [0, 1, 0] },
     head: { eye: [0, 1.2, 4.4], at: [0, 0.75, 0.4] },
     back: { eye: [0.6, 1.4, -3.8], at: [0, 0.65, -0.3] },
     top: { eye: [0.01, 5.0, 0.2], at: [0, 0, 0.2] },
@@ -122,7 +123,7 @@ function sheet(name, { views = ["side", "front", "top"], frames = 8, size = 260,
             const [x, y] = across ? [row * size, 0] : [col * size, row * size];
             g.drawImage(render(view, size, size), x, y);
             g.fillStyle = "#fff";
-            g.fillText((name || "rest") + " " + view + " t=" + t.toFixed(2), x + 6, y + 18);
+            g.fillText((name || "rest") + " " + (typeof view === "string" ? view : "custom") + " t=" + t.toFixed(2), x + 6, y + 18);
         });
     }
     return out.toDataURL("image/png");
@@ -144,30 +145,8 @@ function startViewer() {
     addEventListener("resize", resize);
     resize();
 
-    const actions = {};
-    for (const def of DRAGON_CLIPS) {
-        const action = mixer.clipAction(clips[def.name]);
-        if (!def.loop) {
-            action.setLoop(THREE.LoopOnce, 1);
-            action.clampWhenFinished = true;
-        }
-        actions[def.name] = action;
-    }
-    let current = actions.idle;
-    current.play();
-    const states = dragonStates((to, from) => {
-        const next = actions[to];
-        next.reset();
-        // a bite from the rear skips its wind-up, and a breath from the inhale its draw, as on the board
-        next.time = CLIP_START_AFTER[from + ">" + to] || 0;
-        next.play();
-        current.crossFadeTo(next, 0.2, false);
-        current = next;
-        label.textContent = to;
-    });
-    mixer.addEventListener("finished", (e) => {
-        if (e.action === current) states.send("finished");
-    });
+    const player = dragonPlayer(mixer, clips);
+    const { states } = player;
 
     const bar = document.createElement("div");
     bar.style.cssText = "position:fixed;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center";
@@ -207,7 +186,8 @@ function startViewer() {
 
     const clock = new THREE.Clock();
     renderer.setAnimationLoop(() => {
-        mixer.update(clock.getDelta() * speed);
+        player.update(clock.getDelta() * speed);
+        if (label.textContent !== states.current) label.textContent = states.current;
         renderer.render(scene, camera);
     });
 }

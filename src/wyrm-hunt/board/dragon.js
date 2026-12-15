@@ -6,14 +6,14 @@ import { turnAngle, yawTowards, smooth, hexCentre } from "./geometry.js";
 import { fireReactions } from "./fire.js";
 import { DWARF_IDLE, buildDragon, buildNet, miniBase, mouthTip, DWARF_HEIGHT } from "./models.js";
 import { bakeClip } from "../anim/bake.js";
-import { BITE_CONTACT, BITE_FROM_REAR, BITE_RELEASE, CLIP_START_AFTER, DRAGON_CLIPS, FALL_IMPACT, FALL_TIME } from "../anim/dragon-clips.js";
-import { dragonStates } from "../anim/dragon-states.js";
+import { BITE_CONTACT, BITE_RELEASE, CLIP_START_AFTER, DRAGON_CLIPS, FALL_IMPACT, FALL_TIME } from "../anim/dragon-clips.js";
+import { dragonPlayer } from "../anim/dragon-player.js";
 
 /** How long a flight from hex to hex takes, in seconds. */
-export const FLIGHT_TIME = 1.3;
+const FLIGHT_TIME = 1.3;
 
 /** How long the dragon takes to glide `distance` on its base, like a miniature pushed across the board: as long as a dwarf. */
-export function glideTime(distance) {
+function glideTime(distance) {
     return 0.55 * Math.max(1, distance / 1.7);
 }
 
@@ -21,22 +21,8 @@ export const dragonMethods = {
     addDragon(m) {
         const { model, root, bones } = buildDragon(m);
         // the clips are baked on the model itself, while it still stands at the origin
-        const mixer = new THREE.AnimationMixer(root);
-        const actions = {};
-        for (const def of DRAGON_CLIPS) {
-            const action = mixer.clipAction(bakeClip({ model, root, bones }, def));
-            if (!def.loop) {
-                action.setLoop(THREE.LoopOnce, 1);
-                action.clampWhenFinished = true;
-            }
-            actions[def.name] = action;
-        }
-        actions.idle.play();
-        // a one-shot clip that has played out hands over to the next state (see dragon-states.js)
-        mixer.addEventListener("finished", (e) => {
-            const D = this.dragon;
-            if (e.action === D.actions[D.states.current]) D.states.send("finished");
-        });
+        const clips = DRAGON_CLIPS.map((def) => bakeClip({ model, root, bones }, def));
+        const player = dragonPlayer(new THREE.AnimationMixer(root), clips);
 
         const figure = new THREE.Group();
         // the base can sink into the ground and fade while the dragon flies
@@ -56,10 +42,9 @@ export const dragonMethods = {
         this.dragon = {
             base,
             baseMaterials,
-            mixer,
-            actions,
-            states: dragonStates((to, from) => this.playDragon(to, CLIP_START_AFTER[from + ">" + to] || 0)),
-            clip: "idle",
+            player,
+            actions: player.actions,
+            states: player.states,
             figure,
             model,
             bones,
@@ -89,22 +74,6 @@ export const dragonMethods = {
         return net;
     },
 
-    /**
-     * Crossfades the dragon to clip `name`, starting it at `at` seconds. A one-shot clip
-     * (bite, guard) holds its last frame until the next clip takes over.
-     */
-    playDragon(name, at = 0) {
-        const D = this.dragon;
-        if (D.clip === name) return;
-        const from = D.actions[D.clip];
-        const to = D.actions[name];
-        to.reset();
-        to.time = at;
-        to.play();
-        from.crossFadeTo(to, 0.2, false);
-        D.clip = name;
-    },
-
     animateDragon(dt) {
         const D = this.dragon;
         if (!D.figure.visible) return;
@@ -118,7 +87,7 @@ export const dragonMethods = {
         if (roll) roll.visible = !netted;
         // a fallen dragon lies still
         if (D.fall > 0 && D.states.send("fall") && D.fall >= FALL_TIME) D.actions.fall.time = D.actions.fall.getClip().duration;
-        D.mixer.update(dt);
+        D.player.update(dt);
 
         // gliding on its base or flying between hexes
         let sink = 0;
@@ -131,9 +100,10 @@ export const dragonMethods = {
             else if (facing) mv.t += dt / glideTime(mv.from.distanceTo(mv.to));
             D.figure.position.lerpVectors(mv.from, mv.to, smooth(Math.min(1, mv.t)));
             if (mv.fly) {
-                D.figure.position.y = Math.sin(Math.PI * Math.min(1, mv.t)) * 1.6;
+                const airborne = smooth((mv.t * FLIGHT_TIME - 0.12) / (FLIGHT_TIME - 0.2));
+                D.figure.position.y = Math.sin(Math.PI * airborne) * 1.6;
                 // the base sinks into the ground on take-off and rises again on landing
-                sink = smooth(Math.min(1, Math.min(mv.t, 1 - mv.t) * 5));
+                sink = smooth(Math.min(mv.t, 1 - mv.t) * 5);
                 // the landing clip starts so that its feet touch down as the flight ends
                 if ((1 - mv.t) * FLIGHT_TIME <= D.actions.land.getClip().duration) D.states.send("land");
             }
@@ -291,7 +261,8 @@ export const dragonMethods = {
     resolveBite(target, blocked, dmg) {
         const D = this.dragon;
         // an already rearing dragon goes straight into the lunge
-        const t = D.act && D.act.kind === "rear" ? BITE_FROM_REAR : 0;
+        const clip = blocked ? "biteBlocked" : "bite";
+        const t = CLIP_START_AFTER[D.states.current + ">" + clip] || 0;
         const events = [];
         if (blocked) {
             // the shield comes up while the jaws are on their way
@@ -321,7 +292,7 @@ export const dragonMethods = {
         }
         this.faceDwarf(target);
         D.act = { kind: "bite", t, blocked, events, target };
-        D.states.send(blocked ? "biteBlocked" : "bite");
+        D.states.send(clip);
         return BITE_CONTACT - t;
     },
 
@@ -363,8 +334,9 @@ export const dragonMethods = {
         const far = this.fireTarget(dir);
         D.targetYaw = yawTowards(D.figure.position, far);
         // a dragon that has drawn its breath already breathes out sooner
-        const start = D.act && D.act.kind === "inhale" ? 0.15 : 0.35;
-        D.act = { kind: "fire", t: 0, dir };
+        const t = CLIP_START_AFTER[D.states.current + ">breathe"] || 0;
+        const start = 0.35 - t;
+        D.act = { kind: "fire", t, dir };
         D.states.send("breathe");
         // where along the burst each dwarf stands, 0 at the dragon and 1 at the burst's end
         const reach = far.clone().sub(D.figure.position).setY(0);

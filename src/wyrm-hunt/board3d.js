@@ -21,7 +21,7 @@ import { SQRT3, BOARD_RADIUS, VALLEY_RADIUS, DRAGON_SIDE, DWARVES_SIDE, hexCentr
 import { loadModels, floatGeometry, DWARF_HEIGHT, DWARF_ATTACK, DWARF_IDLE } from "./board/models.js";
 import { fireTexture, FireBurst } from "./board/fire.js";
 import { cardArtMethods } from "./board/card-art.js";
-import { dragonMethods, FLIGHT_TIME, glideTime } from "./board/dragon.js";
+import { dragonMethods } from "./board/dragon.js";
 import { dwarfMethods } from "./board/dwarves.js";
 import { effectMethods } from "./board/effects.js";
 import { FALL_TIME, GUARD_COVERED } from "./anim/dragon-clips.js";
@@ -59,6 +59,8 @@ class Board {
         this.options = options;
         this.lastFrame = performance.now();
         this.time = 0;
+        this.events = [];
+        this.afterLanding = [];
         this.view = null;
         this.dark = true;
 
@@ -623,6 +625,12 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         const threats = view.threats || [];
         this.view = view;
         const D = this.dragon;
+        if (first) {
+            this.resetEvents();
+            D.move = D.act = null;
+            D.fall = D.hurt = 0;
+            D.model.position.set(0, 0, 0);
+        }
         D.figure.visible = !!view.dragon;
         if (view.dragon) {
             const to = hexCentre(view.dragon.pos[0], view.dragon.pos[1]);
@@ -641,7 +649,7 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
             D.nextFly = false;
             D.pos = to;
             D.hex = view.dragon.pos.slice();
-            if (view.dragon.left <= 0 && !D.fall) D.fall = first ? FALL_TIME : 0.001;
+            if (view.dragon.left <= 0 && !D.fall && !D.waitingForHit) D.fall = first ? FALL_TIME : 0.001;
             if (view.dragon.left > 0) D.fall = 0;
             this.fillLabel(D.label, { text: String(view.dragon.left), title: view.dragon.left + " wounds until the dragon falls", threats: threats.filter((t) => t.target === -1) });
         }
@@ -662,7 +670,6 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
             if (!d.pos || first || v.ghost) d.figure.position.copy(to);
             else if (!d.pos.equals(to)) {
                 d.move = { from: d.figure.position.clone(), to, t: 0 };
-                this.playDwarf(i, "Walking_A", { loop: true });
             }
             d.pos = to;
             const info = this.options.dwarves[i];
@@ -727,6 +734,18 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
     /** Animates the effects of a move. `winner` is the side that just won, if any. */
     play(fx, winner, reason) {
         const list = fx || [];
+        const movement = list.find((f) => f.t === "dragon");
+        if (movement) this.dragon.nextFly = !!movement.fly;
+        if (list.some((f) => f.t === "wound")) this.dragon.waitingForHit = true;
+        if (list.some((f) => f.t === "net")) this.dragon.netAt = Infinity;
+        if ((movement || this.dragon.move || this.dragon.states.current === "land") && (winner !== undefined || list.some((f) => f.t !== "dragon"))) {
+            this.afterLanding.push(() => this.playEffects(list, winner, reason));
+            return;
+        }
+        this.playEffects(list, winner, reason);
+    }
+
+    playEffects(list, winner, reason) {
         // A bite or fire plays out once its outcome is known. When the defender may still
         // block, the outcome arrives with their answer, so the dragon rears up (or draws its
         // breath) and waits.
@@ -763,17 +782,13 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         let wounds = 0;
         for (const f of list) {
             if (handled.has(f)) continue;
-            if (f.t === "dragon") this.dragon.nextFly = !!f.fly;
-            else if (f.t === "attack") continue;
+            if (f.t === "attack") continue;
             else if (f.t === "net") {
                 // the Netter throws once the dragon has landed, and the net settles on it
                 // NET_FLIGHT seconds into the throw (see animateDragon)
-                const wait = this.dragonLandsIn();
-                this.dragon.netAt = this.time + wait + NET_FLIGHT;
-                this.later(wait, () => {
-                    this.faceDragon(2, true);
-                    this.playDwarf(2, "Throw", { then: DWARF_IDLE[2] });
-                });
+                this.dragon.netAt = this.time + NET_FLIGHT;
+                this.faceDragon(2, true);
+                this.playDwarf(2, "Throw", { then: DWARF_IDLE[2] });
             } else if (f.t === "hit")
                 this.later(delay, () => {
                     this.knockBack(f.target);
@@ -799,6 +814,8 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
                 // several wounds from one hit rise one after another
                 const n = wounds++;
                 this.later(delay + n * 0.18, () => {
+                    this.dragon.waitingForHit = false;
+                    if (this.view?.dragon?.left <= 0 && !this.dragon.fall) this.dragon.fall = 0.001;
                     this.dragonFlinch(1);
                     this.popText(this.dragon.figure, 1.7, "-1 " + AREAS[f.area].name, "hurt");
                 });
@@ -844,15 +861,7 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
             }
         }
         // a bolt flies for 0.3 s after it leaves the crossbow
-        return attack.k === "crossbow" && !aimed ? 0.85 : 0.45;
-    }
-
-    /** Seconds until the dragon finishes the glide or flight it is on, 0 when it stands still. */
-    dragonLandsIn() {
-        const mv = this.dragon.move;
-        if (!mv) return 0;
-        const length = mv.fly ? FLIGHT_TIME : glideTime(mv.from.distanceTo(mv.to));
-        return Math.max(0, 1 - mv.t) * length;
+        return attack.k === "crossbow" ? (aimed ? 0.4 : 0.85) : 0.45;
     }
 
     /** Where an attack on the dragon came from: the middle of the attacking dwarves. */
@@ -866,6 +875,7 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
     /** Puts the figures back after an ending scene, before another game is shown. */
     resetEnding() {
         const D = this.dragon;
+        this.resetEvents();
         if (D && D.exit) {
             D.figure.position.copy(D.exit.from);
             D.exit = null;
@@ -879,8 +889,27 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         }
     }
 
+    resetEvents() {
+        this.events.length = this.afterLanding.length = 0;
+        for (const bolt of this.bolts) this.scene.remove(bolt.holder);
+        this.bolts.length = 0;
+        this.pendingAttack = null;
+        this.dragon.waitingForHit = false;
+        this.dragon.netAt = 0;
+    }
+
     later(seconds, fn) {
-        setTimeout(fn, seconds * 1000);
+        const at = this.time + seconds;
+        let i = this.events.length;
+        while (i && this.events[i - 1].at > at) i--;
+        this.events.splice(i, 0, { at, fn });
+    }
+
+    advanceEvents() {
+        if (!this.dragon.move && this.dragon.states.current !== "land") {
+            while (this.afterLanding.length) this.afterLanding.shift()();
+        }
+        while (this.events.length && this.events[0].at <= this.time) this.events.shift().fn();
     }
 
     /**
@@ -925,8 +954,8 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         if (this.artDone) this.adjustResolution(now - this.lastFrame);
         const dt = Math.min((now - this.lastFrame) / 1000, 0.1);
         this.lastFrame = now;
-        this.time += dt;
         if (!this.stage.clientWidth) return;
+        this.time += dt;
         const zoomed = this.stepZoom(dt);
         if (this.controls.update(dt) || zoomed) {
             this.limitPan();
@@ -938,6 +967,7 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         this.animateHexes();
         this.fire.tick(dt);
         this.animateBolts(dt);
+        this.advanceEvents();
         this.animateSparks(dt);
         if (this.windTime) this.windTime.value = this.time;
         this.composer.render(dt);

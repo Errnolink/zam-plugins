@@ -131,6 +131,7 @@ export class DragonRig {
         this.mid = pos(this.B.Spine001).x;
         // the head's rotation when it looks straight ahead, level: as in the rest pose
         this.headLevel = this.B.SkullControl.getWorldQuaternion(new THREE.Quaternion());
+        this.jawAxis = pos(this.B.Jaw002).sub(pos(this.B.Jaw001)).cross(Y).normalize().applyQuaternion(this.B.Jaw001.getWorldQuaternion(world).invert());
         this.springs = new Map();
         this.dt = 1 / 30;
         // set by a pose for the frame: 1 keeps the hind feet on their planted spots, 0 lets
@@ -246,7 +247,7 @@ export class DragonRig {
         const goal = target.clone().sub(this.mouth().sub(pos(skull)));
         goal.lerp(pos(skull), 1 - weight);
         const chain = NECK.slice(0, -1);
-        const share = [0.25, 0.3, 0.35, 0.4, 0.45];
+        const share = [0.5, 0.4, 0.3, 0.2, 0.1];
         for (let it = 0; it < 12; it++) {
             for (let i = chain.length - 1; i >= 0; i--) aim(this.B[chain[i]], pos(skull), goal, share[i]);
             if (pos(skull).distanceTo(goal) < 0.005) break;
@@ -272,13 +273,8 @@ export class DragonRig {
 
     /** Opens the jaw by `angle`. */
     jaw(angle) {
-        turn(this.B.Jaw001, this.side(this.B.Jaw001, this.B.Jaw002), angle);
-    }
-
-    /** The horizontal axis across a bone's direction, so turning about it pitches that bone down. */
-    side(bone, child) {
-        const along = pos(child, new THREE.Vector3()).sub(pos(bone, new THREE.Vector3()));
-        return new THREE.Vector3().crossVectors(along, Y).normalize();
+        this.B.Jaw001.rotateOnAxis(this.jawAxis, angle);
+        this.B.Jaw001.updateMatrixWorld(true);
     }
 
     /**
@@ -306,71 +302,45 @@ export class DragonRig {
      * current wing pose (0, e.g. spread for flight) to the full stance (1).
      */
     wingFoot(side, at, weight = 1) {
-        this.placeWing(side, at, { fingers: (i) => this.foldedFinger(side, i), edge: this.foldedEdge(side), weight });
-    }
-
-    /**
-     * Where finger i of a folded wing points: back along the forearm from the wrist towards
-     * the elbow, as a bat folds its hand, and fanned out backwards and down over the flank so
-     * the skin hangs low like a cloak. The fingers keep the order they have in the open wing:
-     * the fourth lies next to the forearm, the first (the wing's leading edge) fans out
-     * furthest. Folded in that order, the skin between two fingers lies between them and
-     * never crosses another finger's. Call it once the arm is placed (placeWing does).
-     */
-    foldedFinger(side, i, spread = 1) {
-        const s = side === "L" ? 1 : -1;
-        const along = pos(this.B["Forearm" + side]).sub(pos(this.B["Claw" + side])).normalize();
-        // backwards and down, square to the forearm, without flaring out to the side
-        const back = new THREE.Vector3(0, -1, -0.8).normalize();
-        back.addScaledVector(along, -back.dot(along)).setX(0).normalize();
-        const fan = (0.2 + 0.15 * (3 - i)) * spread;
-        // the fan lies along the flank, each finger a little further out than the one inside it
-        return along.multiplyScalar(Math.cos(fan)).addScaledVector(back, Math.sin(fan)).setX(s * (0.12 + 0.03 * (3 - i))).normalize();
+        if (weight <= 0) return;
+        const wrist = this.B["Claw" + side];
+        const goal = pos(wrist).lerp(at, weight);
+        const arc = 4 * weight * (1 - weight);
+        goal.x += (side === "L" ? 1 : -1) * 0.4 * arc;
+        goal.y += 0.12 * arc;
+        goal.z += 0.36 * arc;
+        const bend = pos(this.B["Forearm" + side]).sub(pos(this.B["Arm" + side])).normalize().lerp(this.foldedElbow(side).normalize(), weight);
+        solveLimb(this.limbs["wing" + side], goal, bend);
+        const base = pos(wrist);
+        const sign = side === "L" ? 1 : -1;
+        const forearm = this.B["Forearm" + side];
+        const axis = pos(forearm).sub(base).normalize();
+        const normal = new THREE.Vector3(sign * 0.15, 0.32, -1).cross(axis).normalize();
+        const palm = pos(this.B["Finger1" + side + "002"]).sub(base).cross(axis).normalize();
+        const twist = Math.atan2(a.crossVectors(palm, normal).dot(axis), palm.dot(normal));
+        turn(forearm, axis, (twist + sign * 0.24) * weight * weight);
+        FINGERS.forEach((f, i) => {
+            const root = this.B[f + side + "001"];
+            const mid = this.B[f + side + "002"];
+            const dir = axis.clone().applyAxisAngle(normal, -0.38 - (3 - i) * 0.2);
+            aim(root, pos(mid), base.clone().add(dir), weight);
+        });
+        const edge = this.foldedEdge(side);
+        edge.y += 0.8 * arc;
+        edge.x -= sign * 0.35 * arc;
+        aim(this.B["Elbow" + side + "001"], pos(this.B["Elbow" + side + "002"]), edge, weight);
     }
 
     /** Where a folded wing's inner edge runs to in the stance: down the flank behind the shoulder, so the skin from the arm to the body lies flat along the side. */
     foldedEdge(side) {
         const s = side === "L" ? 1 : -1;
-        return new THREE.Vector3(this.mid + s * 0.24, 0.62, -0.45);
+        return new THREE.Vector3(this.mid + s * 0.53, 0.58, -0.48);
     }
 
     /** Which way a folded wing's elbow points in the stance: up and back over the shoulder, so the forearm slants like a front leg. */
     foldedElbow(side) {
         const s = side === "L" ? 1 : -1;
-        return new THREE.Vector3(s * 0.2, 0.8, -0.55);
-    }
-
-    /**
-     * Places a wing by its wrist: the arm bends (two-joint IK) so the wrist claw reaches `at`
-     * with the elbow pointing towards `elbow` (a direction), finger i points along
-     * `fingers(i)`, and the membrane's inner edge runs from the elbow towards point `edge`,
-     * which keeps it on its own side of the body. `weight` blends from the current pose (0)
-     * to the placed one (1); on the way the wrist swings out to its own side, so the arms
-     * never cross over the back. `fingerWeight` does the same for the fingers, so they can
-     * fold or unfold before the arm moves.
-     */
-    placeWing(side, at, { fingers, edge, elbow = this.foldedElbow(side), weight = 1, fingerWeight = weight }) {
-        if (weight <= 0 && fingerWeight <= 0) return;
-        const s = side === "L" ? 1 : -1;
-        const arm = this.B["Arm" + side];
-        const forearm = this.B["Forearm" + side];
-        const wrist = this.B["Claw" + side];
-        if (weight > 0) {
-            const goal = pos(wrist).lerp(at, weight);
-            goal.x += s * 0.4 * 4 * weight * (1 - weight);
-            const bend = pos(forearm).sub(pos(arm)).normalize().lerp(elbow.clone().normalize(), weight);
-            solveLimb(this.limbs["wing" + side], goal, bend);
-        }
-        const base = pos(wrist);
-        FINGERS.forEach((f, i) => {
-            const root = this.B[f + side + "001"];
-            const mid = this.B[f + side + "002"];
-            const tip = this.B[f + side + "003"];
-            const dir = fingers(i).normalize();
-            aim(root, pos(mid), base.clone().add(dir), fingerWeight);
-            aim(mid, pos(tip), pos(mid).add(dir), fingerWeight);
-        });
-        aim(this.B["Elbow" + side + "001"], pos(this.B["Elbow" + side + "002"]), edge, weight);
+        return new THREE.Vector3(s * 0.53, 0.8, -0.55);
     }
 
     /** The wing's plane normal: across the arm and the hand, pointing the same way for both wings after mirroring. */
@@ -426,6 +396,8 @@ export class DragonRig {
         const restDir = new THREE.Vector3();
         const toDir = new THREE.Vector3();
         let travelled = 0;
+        let previous = points[0];
+        const parent = this.B[names[0]].parent.getWorldQuaternion(new THREE.Quaternion());
         for (let i = 0; i < names.length; i++) {
             const bone = this.B[names[i]];
             const rest = this.restInRoot.get(bone);
@@ -434,13 +406,17 @@ export class DragonRig {
             const child = i + 1 < names.length ? this.B[names[i + 1]] : bone.children.find((c) => c.isBone);
             const [from, to] = child ? [rest, this.restInRoot.get(child)] : [this.restInRoot.get(this.B[names[i - 1]]), rest];
             restDir.subVectors(to.p, from.p);
-            travelled += child ? restDir.length() : 0;
+            travelled += restDir.length();
             restDir.normalize().applyQuaternion(rootQ);
-            toDir.subVectors(along(travelled), pos(bone)).normalize();
+            const next = along(travelled);
+            toDir.subVectors(next, previous).normalize();
+            previous = next;
             const goal = new THREE.Quaternion().setFromUnitVectors(restDir, toDir).multiply(rootQ.clone().multiply(rest.q));
-            if (weight < 1) goal.slerp(bone.getWorldQuaternion(new THREE.Quaternion()), 1 - weight);
-            setWorldQuaternion(bone, goal);
+            const local = parent.invert().multiply(goal);
+            bone.quaternion.slerp(local, weight);
+            parent.copy(goal);
         }
+        this.B[names[0]].updateMatrixWorld(true);
     }
 
     /** Moves hind foot `side` ("L" or "R") this frame by `offset` (model frame) from its planted spot, e.g. to step. */
@@ -455,8 +431,16 @@ export class DragonRig {
     settle() {
         if (this.plant > 0) {
             for (const f of this.feet) {
-                solveLimb(this.limbs["leg" + f.side], pos(f.foot).lerp(f.at.clone().add(f.offset), this.plant), this.hock);
-                setWorldQuaternion(f.foot, f.q);
+                const { thigh, shin } = f;
+                const upper = this.plant < 1 && thigh.quaternion.clone();
+                const lower = this.plant < 1 && shin.quaternion.clone();
+                solveLimb(this.limbs["leg" + f.side], f.at.clone().add(f.offset), this.hock);
+                if (this.plant < 1) {
+                    thigh.quaternion.slerp(upper, 1 - this.plant);
+                    shin.quaternion.slerp(lower, 1 - this.plant);
+                }
+                const rotation = f.foot.getWorldQuaternion(world).slerp(f.q, this.plant);
+                setWorldQuaternion(f.foot, rotation);
             }
         }
         if (!this.toppled) return;

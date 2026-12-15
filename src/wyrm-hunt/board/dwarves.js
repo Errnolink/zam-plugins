@@ -297,13 +297,12 @@ export const dwarfMethods = {
                 d.figure.position.lerpVectors(
                     mv.from,
                     mv.to,
-                    Math.min(1, mv.t),
+                    smooth(mv.t),
                 );
                 d.yaw = yawTowards(mv.from, mv.to);
                 if (mv.t >= 1) {
                     d.figure.position.copy(mv.to);
                     d.move = null;
-                    if (!d.dead) this.playDwarf(i, DWARF_IDLE[i], { loop: true });
                 }
             } else if (!d.dead && this.dragon.pos && !d.meet)
                 d.yaw = yawTowards(
@@ -538,7 +537,6 @@ export const dwarfMethods = {
             if (b.t < 1) return true;
             this.scene.remove(b.holder);
             if (b.guarded) this.sparkBurst(b.to, b.from.clone().sub(b.to).setY(0).normalize(), { count: 14 });
-            else this.dragonFlinch(0.6);
             return false;
         });
     },
