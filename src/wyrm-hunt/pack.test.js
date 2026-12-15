@@ -260,6 +260,9 @@ describe("gzip, encodeText and decodeText together", () => {
 
 /** The newest Chromium that Playwright has installed. */
 function chromiumPath() {
+    // Off Linux, let Playwright pick its own install for this version (the
+    // headless shell for a headless launch).
+    if (process.platform !== "linux") return undefined;
     const base = join(homedir(), ".cache", "ms-playwright");
     const dirs = existsSync(base) ? readdirSync(base).filter((d) => /^chromium-\d+$/.test(d)) : [];
     dirs.sort((a, b) => Number(b.split("-")[1]) - Number(a.split("-")[1]));
