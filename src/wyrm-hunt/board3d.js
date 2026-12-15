@@ -15,19 +15,41 @@ import { Lensflare, LensflareElement } from "three/examples/jsm/objects/Lensflar
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
 import { Resolution } from "./board/resolution.js";
-import { BloomEffect, EffectComposer, EffectPass, RenderPass, FXAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from "postprocessing";
+import { BlendFunction, BloomEffect, EffectComposer, EffectPass, RenderPass, FXAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from "postprocessing";
 import { AREAS } from "./rules.js";
 import { SQRT3, BOARD_RADIUS, VALLEY_RADIUS, DRAGON_SIDE, DWARVES_SIDE, hexCentre, hexDistance, hexRound, hexNoise, hexGeometry, AXIS_Y } from "./board/geometry.js";
 import { loadModels, floatGeometry, DWARF_HEIGHT, DWARF_ATTACK, DWARF_IDLE } from "./board/models.js";
 import { fireTexture, FireBurst } from "./board/fire.js";
 import { cardArtMethods } from "./board/card-art.js";
 import { dragonMethods, FLIGHT_TIME, glideTime } from "./board/dragon.js";
-import { dwarfMethods } from "./board/dwarves.js";
-import { effectMethods } from "./board/effects.js";
+import { boltMesh, dwarfMethods } from "./board/dwarves.js";
+import { effectMethods, sparkPoints } from "./board/effects.js";
 import { FALL_TIME, GUARD_COVERED } from "./anim/dragon-clips.js";
 
 // raycasts use a mesh's bounding-volume tree when it has one (the merged valley does)
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
+
+/**
+ * Three's soft shadows take five filtered samples per pixel from a disk that noise turns at
+ * each pixel, with a square root, a sine and a cosine per sample. On a laptop's graphics chip
+ * that was a third of the time the scene took to draw. Four filtered samples on a fixed square
+ * give the valley's shadows equally soft edges, a few texels wide, without that arithmetic.
+ */
+function fourSampleShadows(chunk) {
+    const disk = /vec2 texelSize = vec2\( 1\.0 \) \/ shadowMapSize;[\s\S]*?\) \* 0\.2;/;
+    if (!disk.test(chunk)) throw new Error("three's shadow shader has changed: update fourSampleShadows");
+    return chunk.replace(
+        disk,
+        `vec2 offset = 0.5 * shadowRadius / shadowMapSize;
+				shadow = (
+					texture( shadowMap, vec3( shadowCoord.xy - offset, shadowCoord.z ) ) +
+					texture( shadowMap, vec3( shadowCoord.xy + vec2( offset.x, - offset.y ), shadowCoord.z ) ) +
+					texture( shadowMap, vec3( shadowCoord.xy + vec2( - offset.x, offset.y ), shadowCoord.z ) ) +
+					texture( shadowMap, vec3( shadowCoord.xy + offset, shadowCoord.z ) )
+				) * 0.25;`,
+    );
+}
+THREE.ShaderChunk.shadowmap_pars_fragment = fourSampleShadows(THREE.ShaderChunk.shadowmap_pars_fragment);
 
 // ---- Board -------------------------------------------------------------------------------
 
@@ -105,6 +127,7 @@ class Board {
         }
         this.bakeCardArt(shots);
         this.addPostprocessing();
+        this.precompile();
         // only the valley casts sun shadows, and it never moves: draw the shadow map once.
         // The figures stand on their own contact shadows instead.
         this.renderer.shadowMap.autoUpdate = false;
@@ -134,28 +157,55 @@ class Board {
     addPostprocessing() {
         const composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType });
         composer.addPass(new RenderPass(this.scene, this.camera));
+        // FXAA smooths edges at about a third of SMAA's cost on integrated graphics. It comes
+        // first in the one pass that does all effects: a pass of its own would write and read
+        // the whole screen once more, which cost a 120 Hz laptop screen a sixth of its frame.
+        this.fxaa = new FXAAEffect();
         composer.addPass(
             new EffectPass(
                 this.camera,
+                this.fxaa,
                 new BloomEffect({ intensity: 0.8, luminanceThreshold: 0.75, luminanceSmoothing: 0.25, mipmapBlur: true, levels: 5, resolutionScale: 0.5 }),
                 new VignetteEffect({ offset: 0.32, darkness: 0.6 }),
                 new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }),
             ),
         );
-        // FXAA smooths edges at about a third of SMAA's cost on integrated graphics
-        this.fxaa = new EffectPass(this.camera, new FXAAEffect());
-        composer.addPass(this.fxaa);
         this.composer = composer;
         this.useFxaa();
     }
 
+    /**
+     * Compiles the shaders of everything the board may show later, hidden things included (a
+     * target ring, a see-through dwarf, the net, sparks, a bolt). Otherwise each would stall
+     * the frame it first appears in while the GPU compiles its shader.
+     */
+    precompile() {
+        // sparks and bolts get new materials each time; these copies are never disposed, so
+        // their shaders stay compiled between one burst and the next
+        const keepers = new THREE.Group();
+        keepers.add(sparkPoints(1), sparkPoints(1, { dust: true }), boltMesh());
+        keepers.visible = false;
+        this.scene.add(keepers);
+        // the scene renders into the composer's buffer, which picks the shader variants
+        const target = this.renderer.getRenderTarget();
+        this.renderer.setRenderTarget(this.composer.inputBuffer);
+        const compiled = this.renderer.compileAsync(this.scene, this.camera);
+        this.renderer.setRenderTarget(target);
+        // A shader's first use asks the GPU for its inputs and waits for the answer, behind
+        // everything the frame has drawn so far. Asked now, the wait delays no frame of play.
+        compiled.then(() => {
+            for (const program of this.renderer.info.programs) {
+                program.getUniforms();
+                program.getAttributes();
+            }
+        });
+    }
+
     /** FXAA costs about a fifth of a frame; at 1.75 device pixels per CSS pixel and above the edges are fine enough without it. */
     useFxaa() {
-        const on = this.renderer.getPixelRatio() < 1.75;
-        const passes = this.composer.passes;
-        this.fxaa.enabled = on;
-        this.fxaa.renderToScreen = on;
-        passes[passes.indexOf(this.fxaa) - 1].renderToScreen = !on;
+        const blend = this.renderer.getPixelRatio() < 1.75 ? BlendFunction.SRC : BlendFunction.SKIP;
+        // each change rebuilds the effects' shader
+        if (this.fxaa.blendMode.blendFunction !== blend) this.fxaa.blendMode.blendFunction = blend;
     }
 
     addLights() {
@@ -561,6 +611,12 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
     resize() {
         const w = this.stage.clientWidth;
         const h = this.stage.clientHeight;
+        // kept for every frame and pointer move: reading the sizes there would make the
+        // browser lay out the page each time the interface has changed
+        this.width = w;
+        this.height = h;
+        // the canvas fills the stage
+        this.rect = this.stage.getBoundingClientRect();
         if (!w || !h) return;
         this.renderer.setSize(w, h, false);
         if (this.composer) this.composer.setSize(w, h, false);
@@ -889,7 +945,7 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
      * hide the hexes behind it). A target dwarf still wins over the ground behind it.
      */
     hexAt(clientX, clientY) {
-        const rect = this.canvas.getBoundingClientRect();
+        const rect = this.rect;
         const ndc = new THREE.Vector2(
             ((clientX - rect.left) / rect.width) * 2 - 1,
             -((clientY - rect.top) / rect.height) * 2 + 1,
@@ -926,7 +982,7 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         const dt = Math.min((now - this.lastFrame) / 1000, 0.1);
         this.lastFrame = now;
         this.time += dt;
-        if (!this.stage.clientWidth) return;
+        if (!this.width) return;
         const zoomed = this.stepZoom(dt);
         if (this.controls.update(dt) || zoomed) {
             this.limitPan();
@@ -970,8 +1026,8 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
     }
 
     placeLabels() {
-        const w = this.stage.clientWidth;
-        const h = this.stage.clientHeight;
+        const w = this.width;
+        const h = this.height;
         const at = new THREE.Vector3();
         const base = new THREE.Vector3();
         // a label sits straight above its figure on screen: across from the figure's base, up
@@ -983,7 +1039,11 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
             at.copy(figure.position);
             at.y += height;
             at.project(this.camera);
-            label.style.transform = `translate(${((base.x + 1) / 2) * w}px, ${((1 - at.y) / 2) * h}px) translate(-50%, -100%)`;
+            const transform = `translate(${(((base.x + 1) / 2) * w).toFixed(1)}px, ${(((1 - at.y) / 2) * h).toFixed(1)}px) translate(-50%, -100%)`;
+            // a still camera and figure leave the label where it is, and the page unstyled
+            if (label.placedAt === transform) return;
+            label.placedAt = transform;
+            label.style.transform = transform;
         };
         put(this.dragon.label, this.dragon.figure, 2.3);
         for (const p of this.pops) put(p.el, p.figure, p.height);
