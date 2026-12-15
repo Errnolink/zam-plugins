@@ -36,6 +36,7 @@ import { optimize as optimizeSvg } from "svgo";
 import { collectCredits, creditsHtml, creditsMarkdown, packagePath } from "./attribution.mjs";
 import { gzipSmallest, packScript } from "./pack.mjs";
 import { cachedModelBytes, fetchedModelSource, inlineModelSource } from "./model-source.mjs";
+import { bakeFalls } from "./anim/bake-falls.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
@@ -273,8 +274,8 @@ const options = {
             name: "wyrm-assets",
             setup(b) {
                 b.onResolve({ filter: /^wyrm-assets$/ }, () => ({ path: "wyrm-assets", namespace: "wyrm-assets" }));
-                b.onLoad({ filter: /.*/, namespace: "wyrm-assets" }, () => ({
-                    contents: WEB ? fetchedModelSource(modelFiles) : inlineModelSource(models),
+                b.onLoad({ filter: /.*/, namespace: "wyrm-assets" }, async () => ({
+                    contents: (WEB ? fetchedModelSource(modelFiles) : inlineModelSource(models)) + `\nexport const falls = ${JSON.stringify(await bakeFalls(models))};`,
                     loader: "js",
                 }));
             },

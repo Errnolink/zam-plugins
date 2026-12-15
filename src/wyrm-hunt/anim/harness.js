@@ -11,7 +11,7 @@ import { bakeClip } from "./bake.js";
 import { checkClip } from "./check.js";
 import { DRAGON_CLIPS } from "./dragon-clips.js";
 import { dragonPlayer } from "./dragon-player.js";
-import { dragonFalls } from "./dragon-falls.js";
+import { dragonFalls } from "./fall-clips.js";
 import { DragonRig } from "./rig.js";
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });

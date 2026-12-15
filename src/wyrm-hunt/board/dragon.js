@@ -6,9 +6,9 @@ import { turnAngle, yawTowards, smooth, hexCentre } from "./geometry.js";
 import { fireReactions } from "./fire.js";
 import { DWARF_IDLE, buildDragon, buildNet, miniBase, mouthTip, DWARF_HEIGHT } from "./models.js";
 import { bakeClip } from "../anim/bake.js";
-import { BITE_CONTACT, BITE_RELEASE, CLIP_START_AFTER, DRAGON_CLIPS, FALL_IMPACT, FALL_TIME } from "../anim/dragon-clips.js";
+import { BITE_CONTACT, BLOCK_CONTACT, BITE_RELEASE, CLIP_START_AFTER, DRAGON_CLIPS, FALL_IMPACT, FALL_TIME } from "../anim/dragon-clips.js";
 import { dragonPlayer } from "../anim/dragon-player.js";
-import { dragonFalls } from "../anim/dragon-falls.js";
+import { dragonFalls } from "../anim/fall-clips.js";
 import { turn, Y } from "../anim/rig.js";
 
 /** How long a flight from hex to hex takes, in seconds. */
@@ -24,7 +24,8 @@ export const dragonMethods = {
         const { model, root, bones } = buildDragon(m);
         // the clips are baked on the model itself, while it still stands at the origin
         const clips = DRAGON_CLIPS.map((def) => bakeClip({ model, root, bones }, def));
-        clips.push(...dragonFalls(clips.find((clip) => clip.name === "fall")));
+        const index = clips.findIndex((clip) => clip.name === "fall");
+        clips.splice(index, 1, ...dragonFalls(clips[index]));
         const player = dragonPlayer(new THREE.AnimationMixer(root), clips);
 
         const figure = new THREE.Group();
@@ -283,16 +284,16 @@ export const dragonMethods = {
         const events = [];
         if (blocked) {
             // the shield comes up while the jaws are on their way
-            events.push({ at: BITE_CONTACT - 0.25, run: () => this.blockDwarf(target) });
+            events.push({ at: BLOCK_CONTACT - 0.26, run: () => this.blockDwarf(target) });
             events.push({
-                at: BITE_CONTACT,
+                at: BLOCK_CONTACT,
                 run: () => {
                     const d = this.dwarves[target];
                     this.dragonFlinch(0.4, false);
                     // the dwarf is shoved back behind the shield but holds; sparks fly off it
-                    this.knockBack(target, 0.55);
+                    this.knockBack(target, 0.36);
                     const toDragon = this.dragon.figure.position.clone().sub(d.figure.position).setY(0).normalize();
-                    this.sparkBurst(mouthTip(D.bones), toDragon);
+                    this.sparkBurst(d.root.getObjectByName("Barbarian_Round_Shield").getWorldPosition(new THREE.Vector3()), toDragon);
                     this.popText(d.figure, DWARF_HEIGHT + 0.3, "Blocked", "blocked");
                 },
             });
@@ -310,7 +311,7 @@ export const dragonMethods = {
         this.faceDwarf(target);
         D.act = { kind: "bite", t, blocked, events, target };
         D.states.send(clip);
-        return BITE_CONTACT - t;
+        return (blocked ? BLOCK_CONTACT : BITE_CONTACT) - t;
     },
 
     /** The far end of a fire burst in direction `dir` (an index into the six hex directions), on the ground. */
@@ -351,7 +352,7 @@ export const dragonMethods = {
         D.targetYaw = yawTowards(D.figure.position, far);
         // a dragon that has drawn its breath already breathes out sooner
         const t = CLIP_START_AFTER[D.states.current + ">breathe"] || 0;
-        const start = 0.46 - t;
+        const start = 0.5 - t;
         D.act = { kind: "fire", t, dir };
         D.states.send("breathe");
         const reach = far.clone().sub(D.figure.position).setY(0).normalize();
@@ -365,7 +366,7 @@ export const dragonMethods = {
             if (reactions[k] === "deflect") this.blockDwarf(f.target, 1.18);
         }
         this.later(start, () => {
-            this.fire.start(() => mouthTip(D.bones), far, shield);
+            this.fire.start(mouthTip(D.bones), far.setY(0.76), shield);
             line.forEach(({ f, pos }, k) => {
                 const reaction = reactions[k];
                 const at = this.fire.arrival(reaction === "deflect" ? shield : pos);

@@ -2,11 +2,11 @@
 // victory celebration (mixed into Board.prototype by board3d.js).
 
 import * as THREE from "three";
-import { DWARF_IDLE, DWARF_SHIELD, DWARF_HEIGHT, buildDwarfFigure, mouthTip } from "./models.js";
+import { DWARF_IDLE, DWARF_SHIELD, DWARF_HEIGHT, buildDwarfFigure, mouthTip, upperJawTip } from "./models.js";
 import { turnAngle, yawTowards, smooth, hexCentre, aimBone } from "./geometry.js";
 import { dwarfPlayer } from "../anim/dwarf-player.js";
-import { dwarfFall } from "../anim/dwarf-fall.js";
-import { BITE_CONTACT, BITE_RELEASE } from "../anim/dragon-clips.js";
+import { dwarfClips, dwarfFall } from "../anim/dwarf-fall.js";
+import { BITE_CONTACT, BLOCK_CONTACT, BITE_RELEASE } from "../anim/dragon-clips.js";
 
 // a dwarf diving under fire is flat after DIVE_DOWN seconds, and takes DIVE_UP to stand again
 const DIVE_DOWN = 0.25;
@@ -16,25 +16,16 @@ const DIVE_ANGLE = 1.45;
 
 export const dwarfMethods = {
     addDwarves(m) {
-        const clips = m.barbarian.animations;
+        const clips = this.options.dwarves.map((_, i) => dwarfClips(m.barbarian.animations, i));
         const build = (i, info) => {
             const { figure, root, bones, base } = buildDwarfFigure(m, i, info.colour);
             figure.visible = false;
             this.scene.add(figure);
-            const player = dwarfPlayer(new THREE.AnimationMixer(root), clips, DWARF_IDLE[i]);
-            return { figure, root, base, bones, player };
+            const player = dwarfPlayer(new THREE.AnimationMixer(root), clips[i], DWARF_IDLE[i]);
+            return { figure, root, base, bones, player, index: i };
         };
         this.dwarves = this.options.dwarves.map((info, i) => {
             const d = build(i, info);
-            d.size = d.root.scale.x;
-            d.gear = [];
-            for (const hand of [d.bones.handslotl, d.bones.handslotr]) {
-                for (const mesh of hand.children) {
-                    if (!mesh.isMesh) continue;
-                    mesh.userData.standingScale = mesh.scale.clone();
-                    d.gear.push(mesh);
-                }
-            }
             const ring = new THREE.Mesh(
                 new THREE.RingGeometry(0.5, 0.62, 48),
                 new THREE.MeshBasicMaterial({
@@ -242,14 +233,9 @@ export const dwarfMethods = {
         const away = d.figure.position.clone().sub(this.dragon.figure.position).setY(0).normalize();
         d.lunge = null;
         d.root.position.y = 0.09;
-        d.knock = { t: 0, away, strength };
+        d.knock = { t: 0, away, strength, start: d.root.position.clone() };
     },
 
-    /**
-     * Dwarf i is held in the dragon's jaws for `len` seconds and shaken from side to side in
-     * time with its thrash (the bite clip rolls its head every 0.24 s, starting just after
-     * the jaws close).
-     */
     shakeDwarf(i, len) {
         this.dwarves[i].shake = { t: 0, len };
     },
@@ -272,7 +258,7 @@ export const dwarfMethods = {
             if (d.player.state === "fallen") {
                 if (d.lie) {
                     d.player.update(dt);
-                    if (d.lie(dt)) d.lie = null;
+                    if (d.lie()) d.lie = null;
                 }
                 continue;
             }
@@ -323,8 +309,10 @@ export const dwarfMethods = {
                 const k = Math.sin(Math.PI * Math.min(1, d.knock.t / 0.9)) * (1 - Math.min(1, d.knock.t / 0.9) * 0.3);
                 // a weaker push (a blocked bite) braces and trembles instead of tipping over
                 const tremble = s < 1 ? Math.sin(d.knock.t * 70) * 0.025 * k : 0;
-                body.position.x = d.knock.away.x * (0.22 * s * k + tremble);
-                body.position.z = d.knock.away.z * (0.22 * s * k + tremble);
+                const release = 1 - smooth(d.knock.t / 0.2);
+                const offset = 0.22 * s * k + tremble;
+                body.position.x = d.knock.start.x * release + d.knock.away.x * offset;
+                body.position.z = d.knock.start.z * release + d.knock.away.z * offset;
                 body.rotation.x = -0.35 * s * k;
                 if (d.knock.t >= 0.9) {
                     d.knock = null;
@@ -336,7 +324,7 @@ export const dwarfMethods = {
                 const sh = d.shake;
                 sh.t += dt;
                 const held = Math.sin(Math.PI * Math.min(1, sh.t / sh.len));
-                body.rotation.z = 0.2 * held * Math.sin(((sh.t - 0.05) / 0.24) * Math.PI * 2);
+                body.rotation.z = 0.14 * held * Math.sin((sh.t / sh.len) * Math.PI * 2);
                 if (sh.t >= sh.len) {
                     d.shake = null;
                     body.rotation.z = 0;
@@ -366,29 +354,38 @@ export const dwarfMethods = {
     },
 
     alignBite(d, bite) {
-        const end = bite.blocked ? BITE_CONTACT : BITE_RELEASE;
-        const weight = smooth((bite.t - BITE_CONTACT + 0.18) / 0.16) * (1 - smooth((bite.t - end) / 0.14));
+        const at = bite.blocked ? BLOCK_CONTACT : BITE_CONTACT;
+        const end = bite.blocked ? at : BITE_RELEASE;
+        const weight = smooth((bite.t - at + 0.22) / 0.22) * (1 - smooth((bite.t - end) / (bite.blocked ? 0.1 : 0.13)));
         if (!d.knock) d.root.position.x = d.root.position.z = 0;
         if (!weight) return;
         const bones = this.dragon.bones;
         const origin = bones.Spine005.getWorldPosition(new THREE.Vector3());
-        const tip = mouthTip(bones);
+        const tip = bite.blocked ? upperJawTip(bones) : mouthTip(bones);
         const point = bite.blocked ? d.root.getObjectByName("Barbarian_Round_Shield") : d.bones.upperarml;
         const contact = point.getWorldPosition(new THREE.Vector3());
         const toward = this.dragon.figure.position.clone().sub(d.figure.position).setY(0).normalize();
-        contact.addScaledVector(toward, bite.blocked ? 0.08 : 0.11);
+        contact.addScaledVector(toward, bite.blocked ? 0.035 : 0.09);
         if (!bite.blocked) {
-            contact.y -= 0.05;
-            contact.x += toward.z * 0.065;
-            contact.z -= toward.x * 0.065;
+            contact.y -= 0.1;
+            contact.x += toward.z * 0.08;
+            contact.z -= toward.x * 0.08;
+            const brace = new THREE.Vector3(0.45, -0.8, DWARF_SHIELD[d.index] ? 0.12 : 0.65).normalize().applyQuaternion(d.root.quaternion);
+            aimBone(d.bones.upperarml, d.bones.lowerarml, brace, weight);
+            if (DWARF_SHIELD[d.index]) {
+                const down = new THREE.Vector3(0.12, -1, -0.26).normalize().applyQuaternion(d.root.quaternion);
+                aimBone(d.bones.lowerarml, d.bones.wristl, down, weight);
+            }
         }
         const direction = contact.clone().sub(origin).normalize();
         const rotation = new THREE.Quaternion().setFromUnitVectors(tip.sub(origin).normalize(), direction);
         const parent = bones.Spine005.parent.getWorldQuaternion(new THREE.Quaternion());
         rotation.slerp(new THREE.Quaternion(), 1 - weight);
         bones.Spine005.quaternion.premultiply(parent.clone().invert().multiply(rotation).multiply(parent));
-        const offset = mouthTip(bones).sub(contact).setY(0).clampLength(0, 0.24);
-        d.root.position.addScaledVector(offset, weight);
+        if (!bite.blocked && !d.knock) {
+            const offset = mouthTip(bones).sub(contact).setY(0).clampLength(0, 0.085);
+            d.root.position.addScaledVector(offset, weight);
+        }
     },
 
     /**
@@ -402,7 +399,7 @@ export const dwarfMethods = {
         d.move = d.knock = d.shake = d.duck = d.lunge = null;
         d.lie = dwarfFall(d, this.dragon.figure.position, now, variant);
         if (now) {
-            d.lie(0);
+            d.lie();
             d.lie = null;
         }
     },
@@ -412,13 +409,8 @@ export const dwarfMethods = {
         this.lowerShield(d);
         d.lie = d.move = d.knock = d.shake = d.duck = d.lunge = d.meet = d.highFive = null;
         d.player.reset();
-        d.root.scale.setScalar(d.size);
-        for (const item of d.gear) {
-            item.visible = true;
-            item.scale.copy(item.userData.standingScale);
-        }
+        d.base.position.y = 0;
         d.base.visible = true;
-        d.base.scale.setScalar(1);
         d.root.position.set(0, 0.09, 0);
         d.root.rotation.set(0, d.yaw, 0);
     },

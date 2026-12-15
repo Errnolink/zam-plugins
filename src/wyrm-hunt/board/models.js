@@ -6,10 +6,10 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { modelBytes } from "wyrm-assets";
 import { rotateWorld, AXIS_Y, AXIS_Z, AXIS_X } from "./geometry.js";
 
 export async function loadModels() {
+    const { modelBytes } = await import("wyrm-assets");
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     const parse = async (name) => loader.parseAsync(await gunzip(await modelBytes(name)), "");
     const [dragon, barbarian, knight, rogue, scenery] = await Promise.all(
@@ -238,19 +238,24 @@ export function assembleDwarf(m, parts) {
  * Builds dwarf `i` as the board shows it: the assembled parts, the Warden's horns and tucked
  * beard, the Netter's net roll, scaled to DWARF_HEIGHT and standing on its miniature base.
  */
-export function buildDwarfFigure(m, i, colour) {
+export function buildDwarfBody(m, i, texture) {
     const { root, bones } = assembleDwarf(m, DWARF_PARTS[i]);
     if (i === 1) {
         addHorns(bones);
         tuckBeard(root.getObjectByName("Barbarian_Head"));
     }
-    if (i === 2) addNetRoll(bones);
+    if (i === 2) addNetRoll(bones, texture);
     const box = new THREE.Box3().setFromObject(root, true);
     const k = DWARF_HEIGHT / (box.max.y - box.min.y);
     root.scale.setScalar(k);
     // a tip forward or back (rotation.x) is about the dwarf's own sideways axis
     root.rotation.order = "YXZ";
     root.position.y = 0.09;
+    return { root, bones };
+}
+
+export function buildDwarfFigure(m, i, colour) {
+    const { root, bones } = buildDwarfBody(m, i);
     const figure = new THREE.Group();
     const base = miniBase(0.4, colour);
     figure.add(base);
@@ -313,7 +318,7 @@ const BEARD_TUCK = { below: 0.3, behind: 0.6, pull: 0.6 };
  * A rolled-up net slung across the Netter's back, so it is clear who throws the net. It is
  * a rope mesh wound around a darker core, tied at both ends.
  */
-export function addNetRoll(bones) {
+export function addNetRoll(bones, texture = netTexture()) {
     const chest = bones.chest;
     if (!chest) return;
     const roll = new THREE.Group();
@@ -321,7 +326,7 @@ export function addNetRoll(bones) {
     const core = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 1.05, 12), new THREE.MeshStandardMaterial({ color: "#5c4526", roughness: 0.9 }));
     const mesh = new THREE.Mesh(
         new THREE.CylinderGeometry(0.26, 0.26, 1.15, 16, 1, true),
-        new THREE.MeshStandardMaterial({ color: "#d8bd84", map: netTexture(), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.9 }),
+        new THREE.MeshStandardMaterial({ color: "#d8bd84", map: texture, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.9 }),
     );
     roll.add(core, mesh);
     for (const end of [-1, 1]) {
@@ -461,9 +466,13 @@ export const BASE_HEIGHT = 0.09;
 const UPPER_JAW_TIP = new THREE.Vector3(0, 0.0203, 0.0021);
 const LOWER_JAW_TIP = new THREE.Vector3(-0.0009, 0.0164, -0.0019);
 
+export function upperJawTip(bones) {
+    return bones.Head001.localToWorld(UPPER_JAW_TIP.clone());
+}
+
 /** Where fire leaves the dragon: between the tips of its jaws, in world space, as the jaws are posed now. */
 export function mouthTip(bones, out = new THREE.Vector3()) {
-    const upper = bones.Head001.localToWorld(UPPER_JAW_TIP.clone());
+    const upper = upperJawTip(bones);
     const lower = bones.Jaw002.localToWorld(LOWER_JAW_TIP.clone());
     return out.copy(upper).add(lower).multiplyScalar(0.5);
 }

@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { inlineModelSource } from "../model-source.mjs";
+import { bakeFalls } from "./bake-falls.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..", "..");
@@ -42,7 +43,10 @@ async function bundle() {
                 name: "wyrm-assets",
                 setup(b) {
                     b.onResolve({ filter: /^wyrm-assets$/ }, () => ({ path: "wyrm-assets", namespace: "wyrm-assets" }));
-                    b.onLoad({ filter: /.*/, namespace: "wyrm-assets" }, () => ({ contents: inlineModelSource(models), loader: "js" }));
+                    b.onLoad({ filter: /.*/, namespace: "wyrm-assets" }, async () => ({
+                        contents: inlineModelSource(models) + `\nexport const falls = ${JSON.stringify(await bakeFalls(models))};`,
+                        loader: "js",
+                    }));
                 },
             },
         ],

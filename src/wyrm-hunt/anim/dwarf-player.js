@@ -7,7 +7,7 @@ export function dwarfPlayer(mixer, clips, idle) {
     let action;
     function play(name, { loop = false, then, hold = false, speed = 1, snap = false } = {}) {
         if (state === "fallen" && !snap) return;
-        const death = name === "Death_A";
+        const death = name.startsWith("Death_A");
         state = death ? "fallen" : loop ? "loop" : hold ? "held" : "playing";
         next = then || idle;
         const fade = snap ? 0 : name === "Hit_A" || name === "Block" ? 0.09 : 0.16;

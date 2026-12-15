@@ -5,7 +5,7 @@ import { smooth } from "./geometry.js";
 
 const SPEED = 6.4;
 const EMISSION = 0.66;
-const FORK = 0.62;
+const FORK = 0.58;
 
 export function fireTexture() {
     const c = document.createElement("canvas");
@@ -38,13 +38,6 @@ export function fireReactions(blocked) {
     return blocked.map((b, i) => (!b ? "hit" : i < blocked.length - 1 ? "duck" : "deflect"));
 }
 
-/**
- * A short burst of fire particles from the dragon's mouth towards `to`. Each particle leaves
- * from wherever the mouth is when it is emitted, so the stream stays attached to the head as
- * it moves. Particles start small and white-hot and grow, redden and fade as they travel.
- * Fire passes straight over a dwarf lying flat; at a dwarf who turns it aside it parts and
- * flows on in two streams on either side of him.
- */
 export class FireBurst {
     constructor(scene, texture) {
         this.count = 280;
@@ -74,28 +67,27 @@ export class FireBurst {
         this.points.visible = false;
         scene.add(this.points);
         this.seeds = Array.from({ length: this.count }, () => [Math.random(), Math.random() - 0.5, Math.random() - 0.5]);
-        this.origin = new THREE.Vector3();
         this.point = new THREE.Vector3();
-        this.origins = new Float32Array(this.count * 3);
-        this.emitted = new Uint8Array(this.count);
         this.t = -1;
     }
 
-    start(mouth, to, shield) {
-        this.mouth = mouth;
-        this.from = mouth();
-        this.along = to.clone().sub(this.from).setY(0).normalize();
-        this.side = new THREE.Vector3(-this.along.z, 0, this.along.x);
-        this.split = shield ? this.distance(shield) : Infinity;
-        this.length = shield ? this.split + FORK : this.distance(to) + 0.4;
-        this.emitted.fill(0);
+    start(from, to, shield) {
+        this.from = from.clone();
+        const target = shield ?? to;
+        this.along = target.clone().sub(from);
+        const distance = this.along.length();
+        this.along.normalize();
+        this.side = new THREE.Vector3(-this.along.z, 0, this.along.x).normalize();
+        this.split = shield ? distance : Infinity;
+        this.length = distance + (shield ? FORK : 0.4);
         this.points.material.opacity = 0;
         this.t = 0;
         this.points.visible = true;
     }
 
     distance(position) {
-        return Math.max(0, this.point.subVectors(position, this.from).dot(this.along));
+        const horizontal = this.along.x ** 2 + this.along.z ** 2;
+        return Math.max(0, ((position.x - this.from.x) * this.along.x + (position.z - this.from.z) * this.along.z) / horizontal);
     }
 
     arrival(position) {
@@ -112,7 +104,6 @@ export class FireBurst {
         this.t += dt;
         const life = EMISSION + this.length / SPEED;
         if (this.t >= life) return this.stop();
-        const mouth = this.mouth();
         const p = this.point;
         for (let i = 0; i < this.count; i++) {
             const [phase, sx, sy] = this.seeds[i];
@@ -121,23 +112,14 @@ export class FireBurst {
                 this.hide(i);
                 continue;
             }
-            if (!this.emitted[i]) {
-                mouth.toArray(this.origins, i * 3);
-                this.emitted[i] = 1;
-            }
-            const origin = this.origin.fromArray(this.origins, i * 3);
             const past = Math.max(0, travel - this.split);
             const branch = past / FORK;
-            const forward = travel - past * 0.82;
+            const forward = travel - past + past * Math.SQRT1_2;
+            const lateral = (sx < 0 ? -1 : 1) * past * Math.SQRT1_2;
             const age = travel / this.length;
-            const spread = Math.min(0.5, 0.08 + travel * 0.16);
             p.copy(this.from).addScaledVector(this.along, forward);
-            p.y = 0.78;
-            p.addScaledVector(this.side, sx * spread);
-            p.y += sy * spread * 0.36;
-            p.lerp(origin, 1 - smooth(travel / Math.max(0.05, Math.min(0.48, this.split))));
-            p.addScaledVector(this.side, (sx < 0 ? -1 : 1) * past);
-            p.y += 0.16 * branch;
+            p.addScaledVector(this.side, lateral + sx * 0.15);
+            p.y += sy * 0.085;
             p.toArray(this.pos, i * 3);
             this.paint(i, age);
             this.size[i] *= 1 - smooth(branch * branch);

@@ -28,7 +28,7 @@ export function keys(t, list) {
     return list[list.length - 1][1];
 }
 
-function smoothTurns(values, passes) {
+export function smoothTurns(values, passes) {
     const previous = new THREE.Quaternion();
     const current = new THREE.Quaternion();
     const middle = new THREE.Quaternion();
