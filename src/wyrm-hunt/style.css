@@ -1641,6 +1641,8 @@ button.lrow.pick:hover {
 /* the hand: the layout (view/handLayout.js) sets each card's transform; a raised card grows */
 .game .hand {
     position: absolute;
+    /* above the deck, so the option squares of a picked card at the right end are not hidden by it */
+    z-index: 1;
     left: 50%;
     bottom: 14px;
     width: min(calc(var(--cw) * 7.2), 74vw);
@@ -1696,6 +1698,8 @@ button.lrow.pick:hover {
 /* the deck, the hand count and Fury, bottom right */
 .game .pile {
     position: absolute;
+    /* its own layer, under the hand: the deck's tags must not show through a picked card's options */
+    z-index: 0;
     right: 20px;
     bottom: 18px;
     display: flex;
@@ -2559,6 +2563,9 @@ button.lrow.pick:hover {
     position: fixed;
     inset: 0;
     z-index: 25;
+    /* the finger that opened it is still down: it must not start selecting the text */
+    -webkit-touch-callout: none;
+    user-select: none;
     display: grid;
     place-items: center;
     padding: 16px;

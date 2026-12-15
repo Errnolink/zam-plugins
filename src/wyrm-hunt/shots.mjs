@@ -35,6 +35,8 @@ const SCENES = {
     notice: { device: { ...DESKTOP, deviceScaleFactor: 1 }, side: DRAGON, hand: DRAGON_HAND, tapCard: "guard", show: "page" },
     // the dragon under the Netter's net, seen close
     netted: { device: DESKTOP, side: DRAGON, hand: DRAGON_HAND, netted: true, zoom: true, show: "page" },
+    // three cards: the options of the rightmost one rise next to the deck
+    "phone-right-choice": { device: PHONE, side: DRAGON, hand: ["fire 2", "flight", "bite 2/move 2"], pick: "bite 2/move 2", show: "page" },
     "phone-dwarf": { device: PHONE, side: DWARVES, hand: DWARF_HAND, show: "page" },
     "phone-menu": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, menu: true, show: "page" },
     "phone-choice": { device: PHONE, side: DRAGON, hand: DRAGON_HAND, pick: "bite 2/move 2", show: "page" },
