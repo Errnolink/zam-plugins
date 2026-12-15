@@ -674,15 +674,22 @@ body:has(.game.ended) #stage canvas.board3d {
     white-space: nowrap;
     pointer-events: none;
     color: #ff6a4a;
-    -webkit-text-stroke: 1.5px #4a0a0d;
-    text-shadow: 0 3px 0 #4a0a0d;
+    /* a dark rim from shadows: a text stroke cuts into the letters and makes them hard to read */
+    text-shadow:
+        0 0 2px #4a0a0d,
+        0 0 2px #4a0a0d,
+        0 2px 0 #4a0a0d,
+        0 0 8px rgba(0, 0, 0, 0.7);
     animation: pop-rise 1.4s ease-out both;
 }
 .pop-text.blocked {
     font: 400 26px "Almendra SC", serif;
     color: #cfe6ff;
-    -webkit-text-stroke-color: var(--woad-deep);
-    text-shadow: 0 2px 0 var(--woad-deep);
+    text-shadow:
+        0 0 2px var(--woad-deep),
+        0 0 2px var(--woad-deep),
+        0 2px 0 var(--woad-deep),
+        0 0 8px rgba(0, 0, 0, 0.7);
 }
 @keyframes pop-rise {
     0% {
