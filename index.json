@@ -202,7 +202,12 @@
             "author": "Zam",
             "path": "widgets/com.zam.wyrm-hunt/widget.html",
             "sha256": "1ddeea5304547bc5fde35912be433c1b02f5c8fb29f70cef42739676ef44a92e",
-            "size": 2213063
+            "size": 2213063,
+            "icon": {
+                "path": "widgets/com.zam.wyrm-hunt/icon.png",
+                "sha256": "4bb091777f9f8519481c0a02d6f5b8b827d0fdebb18075ea07dc67500da396d0",
+                "size": 91504
+            }
         }
     ]
 }
