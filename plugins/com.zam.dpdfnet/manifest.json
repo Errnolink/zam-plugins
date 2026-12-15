@@ -1,8 +1,8 @@
 {
   "id": "com.zam.dpdfnet",
   "name": "DPDFNet noise filter",
-  "version": "1.2.0",
-  "description": "Clearer AI noise removal for your microphone in calls (Ceva's DPDFNet-2). Runs on your device; heavier than the built-in DeepFilterNet3, which stands in on devices too slow for it.",
+  "version": "1.2.1",
+  "description": "Clearer AI noise removal for your microphone in calls (Ceva's DPDFNet-2). Runs on your device; heavier than the built-in DeepFilterNet3; FastEnhancer stands in on devices too slow for it.",
   "author": "az4521",
   "entry": "main.js",
   "minAppVersion": "1.20.0",
@@ -856,8 +856,8 @@
         "files": [
           {
             "path": "native/android-arm64/host.dex",
-            "sha256": "4caef400f09e8eacc4c3d8efd052a48b8a60dc16094ccc7b784c3b5a72514b00",
-            "size": 140080
+            "sha256": "111bb0e31f8cb736bc0ba87d2f59d6ab583cd884d96cdc8011a52aff59cd654d",
+            "size": 140172
           },
           {
             "path": "native/android-arm64/lib/libonnxruntime.so",
@@ -877,8 +877,8 @@
         "files": [
           {
             "path": "native/android-arm/host.dex",
-            "sha256": "4caef400f09e8eacc4c3d8efd052a48b8a60dc16094ccc7b784c3b5a72514b00",
-            "size": 140080
+            "sha256": "111bb0e31f8cb736bc0ba87d2f59d6ab583cd884d96cdc8011a52aff59cd654d",
+            "size": 140172
           },
           {
             "path": "native/android-arm/lib/libonnxruntime.so",
@@ -898,8 +898,8 @@
         "files": [
           {
             "path": "native/android-x64/host.dex",
-            "sha256": "4caef400f09e8eacc4c3d8efd052a48b8a60dc16094ccc7b784c3b5a72514b00",
-            "size": 140080
+            "sha256": "111bb0e31f8cb736bc0ba87d2f59d6ab583cd884d96cdc8011a52aff59cd654d",
+            "size": 140172
           },
           {
             "path": "native/android-x64/lib/libonnxruntime.so",
@@ -919,8 +919,8 @@
         "files": [
           {
             "path": "native/android-ia32/host.dex",
-            "sha256": "4caef400f09e8eacc4c3d8efd052a48b8a60dc16094ccc7b784c3b5a72514b00",
-            "size": 140080
+            "sha256": "111bb0e31f8cb736bc0ba87d2f59d6ab583cd884d96cdc8011a52aff59cd654d",
+            "size": 140172
           },
           {
             "path": "native/android-ia32/lib/libonnxruntime.so",

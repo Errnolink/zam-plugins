@@ -13,7 +13,7 @@ It costs about ten times as much, so:
   ONNX Runtime in the desktop and Android apps (after you agree to the
   plugin running native code); ONNX Runtime Web in a Worker;
 - it times itself before first use and on devices too slow for it Zam uses
-  DeepFilterNet3 instead; it also hands over to DeepFilterNet3 mid-call if it
+  FastEnhancer instead; it also hands over to FastEnhancer mid-call if it
   stops keeping up.
 
 On a Ryzen 5800X with a Radeon RX 6000, in the desktop app, counting every
