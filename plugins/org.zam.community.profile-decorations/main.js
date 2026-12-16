@@ -176,6 +176,61 @@ function unsafeClientOf(zam) {
     return null;
   }
 }
+/**
+ * PNG of a video blob's first frame, or null. Decoded off-screen from a blob:
+ * URL, which loads without a user gesture. Some mobile engines stop at
+ * metadata, so a tiny seek is made to force the first frame to decode.
+ */
+function firstFrameOf(blob) {
+  const source = URL.createObjectURL(blob);
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "auto";
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      video.removeAttribute("src");
+      try {
+        video.load();
+      } catch {
+      }
+      URL.revokeObjectURL(source);
+      resolve(result);
+    };
+    const grab = () => {
+      if (settled || video.readyState < 2) return;
+      const w = video.videoWidth, h3 = video.videoHeight;
+      if (!w || !h3) return finish(null);
+      try {
+        const scale = Math.min(1, VIDEO_POSTER_MAX_PX / Math.max(w, h3));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(w * scale));
+        canvas.height = Math.max(1, Math.round(h3 * scale));
+        canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((png) => finish(png), "image/png");
+      } catch {
+        finish(null);
+      }
+    };
+    const timer = setTimeout(() => finish(null), VIDEO_POSTER_TIMEOUT_MS);
+    video.addEventListener("error", () => finish(null), { once: true });
+    video.addEventListener("loadedmetadata", () => {
+      try {
+        video.currentTime = 1e-3;
+      } catch {
+      }
+    }, { once: true });
+    video.addEventListener("loadeddata", grab);
+    video.addEventListener("seeked", grab);
+    video.addEventListener("canplay", grab);
+    video.src = source;
+    video.load();
+  });
+}
 function homeserverBaseUrl(zam) {
   const client = unsafeClientOf(zam);
   if (!client) return null;
@@ -545,58 +600,36 @@ var DecorationStore = class {
     if (!src) return null;
     const key = `video:${src}`;
     let poster = this.posters.get(key);
-    if (poster) return poster.url;
-    poster = { url: null, failed: false };
+    if (poster && (poster.url || poster.busy || Date.now() < poster.retryAt)) {
+      return poster.url;
+    }
+    poster = { url: null, failed: false, busy: true, retryAt: 0 };
     this.posters.set(key, poster);
     const done = (url) => {
       if (this.posters.get(key) !== poster) {
         if (url) URL.revokeObjectURL(url);
         return;
       }
-      if (url) poster.url = url;
-      else poster.failed = true;
-      if (url) this.emit();
+      poster.busy = false;
+      if (url) {
+        poster.url = url;
+        this.emit();
+      } else {
+        poster.failed = true;
+        poster.retryAt = Date.now() + 6e4;
+      }
     };
-    fetch(src).then((res) => res.ok ? res.blob() : null).then((blob) => {
-      if (!blob) return null;
-      const source = URL.createObjectURL(blob);
-      const video = document.createElement("video");
-      video.muted = true;
-      video.playsInline = true;
-      video.preload = "auto";
-      return new Promise((resolve) => {
-        let settled = false;
-        const finish = (result) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          video.removeAttribute("src");
-          try {
-            video.load();
-          } catch {
-          }
-          URL.revokeObjectURL(source);
-          resolve(result);
-        };
-        const timer = setTimeout(() => finish(null), VIDEO_POSTER_TIMEOUT_MS);
-        video.addEventListener("error", () => finish(null), { once: true });
-        video.addEventListener("loadeddata", () => {
-          try {
-            const w = video.videoWidth, h3 = video.videoHeight;
-            if (!w || !h3) return finish(null);
-            const scale = Math.min(1, VIDEO_POSTER_MAX_PX / Math.max(w, h3));
-            const canvas = document.createElement("canvas");
-            canvas.width = Math.max(1, Math.round(w * scale));
-            canvas.height = Math.max(1, Math.round(h3 * scale));
-            canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-            canvas.toBlob((png) => finish(png), "image/png");
-          } catch {
-            finish(null);
-          }
-        }, { once: true });
-        video.src = source;
-        video.load();
-      });
+    // Matrix media needs the session token (authenticated media, MSC3916); a
+    // bare fetch is refused where no service worker adds it, as on mobile.
+    const headers = {};
+    try {
+      const token = unsafeClientOf(this.zam)?.getAccessToken?.();
+      if (typeof token === "string" && token) headers.Authorization = `Bearer ${token}`;
+    } catch {
+    }
+    fetch(src, { headers }).then((res) => res.ok ? res.blob() : null).then((blob) => {
+      if (!blob || !blob.size) return null;
+      return firstFrameOf(blob);
     }).then((png) => done(png ? URL.createObjectURL(png) : null), () => done(null));
     return null;
   }
