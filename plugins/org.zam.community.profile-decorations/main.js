@@ -278,8 +278,15 @@ var DecorationStore = class {
    * other plugin users can see it. Resolves with the new own set.
    */
   async saveSlot(slot, value) {
+    let clean = null;
+    if (value) {
+      clean = sanitizeDecorationValue(value);
+      if (!clean || (slot !== "nameplate" && VIDEO_MIMES.has(clean.mime))) {
+        throw new Error("That decoration is not valid.");
+      }
+    }
     const next = { ...this.own };
-    if (value) next[slot] = value;
+    if (clean) next[slot] = clean;
     else delete next[slot];
     this.own = next;
     try {
@@ -351,14 +358,20 @@ var DecorationStore = class {
       return Object.keys(this.own).length > 0 ? this.getOwn() : null;
     }
     const hit = this.others.get(userId);
+    // Stale strangers still answer at once; a background refresh follows.
+    if (hit && Date.now() - hit.at >= OTHERS_TTL_MS && !this.inflight.has(userId)) {
+      void this.fetchUser(userId);
+    }
     return hit ? { ...hit.decorations } : null;
   }
   /**
    * Fetch (and cache) another user's decorations from their extended
-   * profile. Resolves with null when unsupported, unknown, or failing;
-   * concurrent callers share one request. Notifies on arrival.
+   * profile. Resolves with null when unsupported, unknown, or empty (a
+   * failed request keeps the cached set);
+   * concurrent callers share one request. Notifies when the decorations
+   * differ from the cached ones. `options.force` skips a fresh cache hit.
    */
-  fetchUser(userId) {
+  fetchUser(userId, options = {}) {
     const self = selfUserId(this.zam);
     if (!userId || self && userId === self) {
       return Promise.resolve(
@@ -366,7 +379,7 @@ var DecorationStore = class {
       );
     }
     const hit = this.others.get(userId);
-    if (hit && Date.now() - hit.at < OTHERS_TTL_MS) {
+    if (hit && !options.force && Date.now() - hit.at < OTHERS_TTL_MS) {
       return Promise.resolve({ ...hit.decorations });
     }
     const running = this.inflight.get(userId);
@@ -374,10 +387,13 @@ var DecorationStore = class {
       return running.then(
         (d) => Object.keys(d).length > 0 ? { ...d } : null
       );
-    const request = this.readProfileField(userId).then((decorations) => {
+    const request = this.readProfileField(userId).then((found) => {
       this.inflight.delete(userId);
+      const previous = this.others.get(userId)?.decorations ?? {};
+      // A failed read (null) keeps the cached set rather than wiping it.
+      const decorations = found ?? previous;
       this.others.set(userId, { at: Date.now(), decorations });
-      if (Object.keys(decorations).length > 0) this.emit();
+      if (JSON.stringify(previous) !== JSON.stringify(decorations)) this.emit();
       return decorations;
     });
     this.inflight.set(userId, request);
@@ -400,7 +416,7 @@ var DecorationStore = class {
       if (raw === void 0) return {};
       return parseProfileField(raw);
     } catch {
-      return {};
+      return null;
     }
   }
   /** Forget cached strangers (account switch); own data reloads on demand. */
@@ -837,7 +853,8 @@ async function uploadFile(zam, store, slot, file, refs, onPreviewUrl, extra = {}
     await store.saveSlot(slot, {
       mxc: mxcUrl,
       mime,
-      name: (file.name || slot).slice(0, 128),
+      // A generic label: the local filename is not published.
+      name: SLOT_LABELS[slot] ?? "decoration",
       ...extra
     });
     setStatus(
@@ -939,7 +956,8 @@ function parseStoreIndex(raw, indexUrl) {
     if (!fileUrl) continue;
     const thumbUrl = typeof it.thumb === "string" ? httpsUrl(it.thumb, indexUrl) : null;
     const thumbSha = typeof it.thumbSha256 === "string" && SHA256_HEX.test(it.thumbSha256) ? it.thumbSha256 : null;
-    const scalePct = typeof it.scalePct === "number" && it.scalePct >= 50 && it.scalePct <= 400 ? Math.round(it.scalePct) : void 0;
+    // Clamped to the range the readers accept (sanitizeDecorationValue).
+    const scalePct = typeof it.scalePct === "number" && Number.isFinite(it.scalePct) ? Math.min(250, Math.max(100, Math.round(it.scalePct))) : void 0;
     seen.add(id);
     items.push({
       id,
@@ -1350,13 +1368,7 @@ function installOverlays(zam, store) {
   let disposed = false;
   // The "Always animate" plugin setting: decorations and video nameplates
   // play all the time instead of only while their row is hovered.
-  const alwaysAnimate = () => {
-    try {
-      return zam.settings?.get?.(ALWAYS_ANIMATE_KEY, false) === true;
-    } catch {
-      return false;
-    }
-  };
+  const alwaysAnimate = () => alwaysAnimateOn(zam);
   let frame = null;
   const disposables = [];
   const avatars = /* @__PURE__ */ new Map();
@@ -1483,7 +1495,9 @@ function installOverlays(zam, store) {
     } catch {
       return;
     }
-    if (alwaysAnimate()) animate = true;
+    // Reduced motion keeps list avatars on their first frame, hover or not.
+    if (prefersReducedMotion()) animate = false;
+    else if (alwaysAnimate()) animate = true;
     for (const overlay of overlays) {
       const next = animate ? overlay.dataset.pdAnim : overlay.dataset.pdPoster;
       if (next && overlay.getAttribute("src") !== next) overlay.src = next;
@@ -1535,7 +1549,7 @@ function installOverlays(zam, store) {
     // Like Discord, a decoration outside the profile card rests on its first
     // frame and animates only while its row or message is hovered.
     const hoverEl = anchor ? hoverTargetOf(img, anchor) : null;
-    const hovered = hoverEl && url ? hoverArmedAvatar(hoverEl) || alwaysAnimate() : false;
+    const hovered = hoverEl && url && !prefersReducedMotion() ? hoverArmedAvatar(hoverEl) || alwaysAnimate() : false;
     const poster = deco && url && !hovered ? store.posterUrl(deco.mxc, deco.mime) : url;
     if (!box || !anchor || !url || !poster) {
       if (existing) existing.remove();
@@ -1583,7 +1597,7 @@ function installOverlays(zam, store) {
   function armVideoHover(row, video) {
     hoverArmed.get(row)?.();
     const play = () => {
-      if (document.hidden) return;
+      if (document.hidden || prefersReducedMotion()) return;
       void video.play().catch(() => {
       });
     };
@@ -1599,7 +1613,7 @@ function installOverlays(zam, store) {
     // Plays or pauses to match the setting and the pointer right now.
     const sync = () => {
       let on = alwaysAnimate();
-      if (!on) {
+      if (!on && !prefersReducedMotion()) {
         try {
           on = row.matches(":hover");
         } catch {
@@ -2300,6 +2314,8 @@ function installProfileSection(zam, store) {
         window.clearInterval(healthTimer);
       });
       paint();
+      // Opening a profile card always shows current flair; onChange repaints.
+      void store.fetchUser(ctx.userId, { force: true });
       return () => {
         alive = false;
         for (const stop of onDispose.splice(0)) {
@@ -2401,9 +2417,28 @@ function isSheetLayout() {
     return false;
   }
 }
+function prefersReducedMotion() {
+  try {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch {
+    return false;
+  }
+}
+/**
+ * Whether list decorations play all the time ("Always animate"). The only
+ * reader of that setting; reduced motion always turns it off.
+ */
+function alwaysAnimateOn(zam) {
+  try {
+    return zam.settings?.get?.(ALWAYS_ANIMATE_KEY, false) === true && !prefersReducedMotion();
+  } catch {
+    return false;
+  }
+}
 var FRAME_DESIGN_INNER_WIDTH = 1200;
 var FRAME_OVERFLOW_TOP = 280;
-var FRAME_OVERFLOW_BOTTOM = 202;
+// Design units below the card's bottom edge (202 drew the bottom frame about 15 px low on Zam's 288 px card).
+var FRAME_OVERFLOW_BOTTOM = 139;
 var FRAME_OVERFLOW_X = 56;
 /** The card's top and bottom border widths: the padding box sits inside them. */
 function frameBorderWidths(root) {

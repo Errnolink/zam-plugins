@@ -83,12 +83,12 @@
       "id": "lights-bottom",
       "name": "Christmas lights",
       "slot": "frameBottom",
-      "rev": 1,
+      "rev": 2,
       "file": "frames/lights-bottom.png",
       "thumb": "thumbs/lights-bottom.png",
       "mime": "image/png",
-      "sha256": "cb47af09e5857eab962addcf99ec84611904029cfd2ad60d5a6d65592b963add",
-      "size": 89916,
+      "sha256": "bb660912cb429c22776b0b7abdcccb7e390164bac342ce78404b3b50c6c9b80e",
+      "size": 97732,
       "thumbSha256": "ea182ac5f791560465cd700da19e60c4ffc98974b3c48588e622a1f16c14177b"
     },
     {

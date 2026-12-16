@@ -19,7 +19,9 @@ sessions field) previewing that user's equipped flair.
 Outside the profile card, animated avatar decorations and video nameplates
 rest on their first frame and play only while you hover that row or message.
 On the profile card they always play. To have them play everywhere, all the
-time, turn on **Always animate** in the plugin's settings.
+time, turn on **Always animate** in the plugin's settings. If your system
+asks for reduced motion (`prefers-reduced-motion`), lists keep these on their
+first frame even with **Always animate** on; profile cards still animate.
 
 ## Uploading
 
@@ -78,6 +80,10 @@ per account; later picks reuse that upload until the item's `rev` changes.
   or room state, and it never moves or removes Zam's DOM nodes — it only
   decorates rows with reversible inline styles plus its own overlay nodes,
   which are removed when the plugin unloads.
+- Others' flair refreshes when you open their profile card, and otherwise at
+  most every 10 minutes while their row is on screen.
+- Uploaded files are published under a generic name (for example "Nameplate"
+  or "Avatar decoration"), not their local filename.
 
 ## Limits
 

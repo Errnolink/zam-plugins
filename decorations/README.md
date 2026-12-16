@@ -46,7 +46,7 @@ art you have the rights to share.
 | `file` | The decoration, relative to `index.json` (or an absolute `https://` URL). PNG, JPEG, GIF, WebP, AVIF, JPEG XL or SVG; WebM for nameplates only. At most 8 MB. |
 | `thumb` | Optional picker thumbnail: PNG, JPEG, GIF or WebP, about 80×80, at most 256 KB. |
 | `mime`, `sha256`, `size`, `thumbSha256` | Must match the files; the plugin refuses a file that doesn't. |
-| `scalePct` | Optional, avatar decorations: size relative to the avatar (default 130). |
+| `scalePct` | Optional, avatar decorations: size as a whole percent of the avatar, 100 to 250 (default 130). |
 
 You don't have to fill in `mime`, `sha256`, `size` and `thumbSha256` by
 hand: from a checkout of this repo, run
@@ -62,7 +62,10 @@ the plugin would reject.
 
 - Profile effects cover the whole profile card (`object-fit: cover`):
   450×675 is a good canvas. Keep them transparent.
-- Frames are drawn above and below the card; see the Christmas lights.
+- Frames are drawn above and below the card on a grid 1200 units wide (the
+  card's inner width): the image is 1312 units wide, overhanging 56 on each
+  side. A top frame's top edge sits 280 units above the card; a bottom
+  frame's bottom edge sits 139 units below it. See the Christmas lights.
 - For animation, an SVG with SMIL (`<animateTransform>`, `<animate>`) is
   smooth at any frame rate and far smaller than an animated PNG. Zam's
   sanitizer keeps those, `<use href="#…">`, gradients and filters, and
