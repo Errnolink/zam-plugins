@@ -414,75 +414,299 @@ export const guard = {
     },
 };
 
-/** One frame of flight at time t of the wing beat: wings beating, legs hanging, neck stretched forward. */
-function flyPose(t, rig) {
-    const phase = (t / 0.5) * Math.PI * 2;
-    const beat = Math.sin(phase);
-    rig.plant = 0;
-    rig.body({ pitch: -0.05 + beat * 0.04, lift: beat * 0.03 });
-    rig.neckTo(V(0, 0.3 - 0.03 * beat, 0.55), { rise: 0.15 });
-    rig.head({ pitch: -0.2 + 0.05 * beat });
-    rig.jaw(0.1);
-    for (const [side] of SIDES) rig.wing(side, { raise: 0.45 * beat - 0.65, twist: 0.25 * Math.cos(phase), spread: 0.3 });
-    stretchTail(rig);
-    rig.tail({ lift: -0.05 * beat, wave: phase, waveSize: 0.08 });
-}
-
-/** In the air the tail streams out straight behind (`weight` blends from the current pose). */
-function stretchTail(rig, weight = 1) {
-    rig.tailAlong([V(rig.mid, 0.6, -1.3), V(rig.mid, 0.58, -2.4)], weight);
-}
-
-/** Flying: wings spread and beating, legs hanging. Loops once per wing beat. */
-export const fly = { name: "fly", duration: 0.5, loop: true, airborne: true, pose: flyPose };
+/** How long one wing beat takes in flight, in seconds: the fly clip is one beat. */
+export const FLY_BEAT = 1;
+/** Where in a beat (0..1, from the wings' top) the downstroke ends: they drive down hard in under half the beat and recover slowly. */
+export const FLY_DOWN = 0.42;
+/** How far each finger of a flying wing points back from the wing's span, finger 1 to 4: spread wide on the downstroke, and swept back together on the upstroke. */
+const FLY_FAN_OPEN = [0.2, 0.62, 0.96, 1.3];
+const FLY_FAN_SHUT = [0.95, 1.1, 1.25, 1.4];
+/** The wings' span angle (see flightWing) at the top and the bottom of a beat. */
+const FLY_TOP = 1.2;
+const FLY_BOTTOM = -0.65;
+/** The body in flight: level (pitch), the neck stretched out ahead to hold the head's pivot here (from the neck's base), the head looking ahead and a little down. */
+const FLY_PITCH = -0.05;
+const FLY_SKULL = V(0, 0.28, 0.58);
+const FLY_RISE = 0.15;
+const FLY_HEAD_PITCH = -0.15;
 
 /**
- * Taking off: a crouch, then the wrists push off the ground while the wings unfold, rise
- * and give one strong downstroke into the flight's wing beat (which it hands over to at
- * its start). The hind feet leave the ground last.
+ * Places a flying wing on side `side` (s: 1 left, -1 right) by where it is in its stroke:
+ *   stroke  the angle of the wing's span above level: FLY_TOP high over the back, FLY_BOTTOM down below the belly
+ *   reach   how far the arm stretches out: 1 straight, less bends the elbow and draws the wrist in
+ *   sweep   swings the span forward
+ *   fan     spreads the fingers: 1 wide .. 0 swept back together
+ *   twist   tips the trailing edge down, feathering the wing; negative cups it to brake
+ * The elbow points back and the skin's inner edge runs back along the flank. `weight` blends
+ * from the current pose (the stance's folded wing), `fingerWeight` the fingers alone.
+ */
+function flightWing(rig, side, s, { stroke, reach = 1, sweep = 0, fan = 1, twist = 0 }, weight = 1, fingerWeight = weight) {
+    const shoulder = rig.B["Arm" + side].getWorldPosition(new THREE.Vector3());
+    const up = V(-s * Math.sin(stroke), Math.cos(stroke), 0);
+    const out = V(s * Math.cos(stroke), Math.sin(stroke), 0).applyAxisAngle(up, -s * sweep);
+    const back = V(0, 0, -1).addScaledVector(out, out.z).normalize();
+    const chord = back.clone().multiplyScalar(Math.cos(twist)).addScaledVector(up, -Math.sin(twist));
+    const fingers = (i) => {
+        const a = FLY_FAN_SHUT[i] + (FLY_FAN_OPEN[i] - FLY_FAN_SHUT[i]) * fan;
+        return out.clone().multiplyScalar(Math.cos(a)).addScaledVector(chord, Math.sin(a));
+    };
+    const elbow = out.clone().multiplyScalar(0.5).addScaledVector(back, 0.6).addScaledVector(up, 0.25);
+    const edge = shoulder.clone().addScaledVector(out, 0.3).addScaledVector(back, 0.75);
+    rig.placeWing(side, shoulder.addScaledVector(out, 1.42 * reach), { fingers, edge, elbow, weight, fingerWeight });
+}
+
+/**
+ * The wings at phase p of a beat (0..1, from their top): a hard downstroke, spread wide and
+ * swinging forward, then a slow upstroke, half folded and feathered. The downstroke
+ * gathers speed and stops short at the bottom; the upstroke flicks up from there and
+ * slows into the top.
+ */
+function flyStroke(p) {
+    const down = p < FLY_DOWN;
+    const u = down ? p / FLY_DOWN : (p - FLY_DOWN) / (1 - FLY_DOWN);
+    return {
+        stroke: down ? keys(u ** 1.5, [[0, FLY_TOP], [1, FLY_BOTTOM]]) : keys(1 - (1 - u) ** 1.5, [[0, FLY_BOTTOM], [1, FLY_TOP]]),
+        reach: keys(p, [[FLY_DOWN, 1], [0.66, 0.7], [0.94, 1]]),
+        sweep: keys(p, [[0, 0], [0.3, 0.25], [FLY_DOWN, 0.2], [0.66, -0.2], [1, 0]]),
+        fan: keys(p, [[FLY_DOWN, 1], [0.62, 0.35], [0.92, 1]]),
+        twist: keys(p, [[0, 0], [0.22, -0.15], [FLY_DOWN, 0], [0.62, 0.4], [0.92, 0.05], [1, 0]]),
+    };
+}
+
+/** How the body heaves at phase p of a beat, -1 .. 1: it rises as the wings drive down and sinks as they recover. `lag` (part of a beat) delays it, for the parts that follow the body. */
+function flyHeave(p, lag = 0) {
+    return keys((p - lag + 1) % 1, [[0, -1], [0.47, 1], [1, -1]]);
+}
+
+/**
+ * The stance's offsets (see stand) for flight at phase p of a beat: the body level and
+ * heaving with the beat, the neck stretched out ahead and steadying the head against the
+ * heave, the head looking ahead.
+ */
+function flyOffsets(p) {
+    return {
+        lift: 0.055 * flyHeave(p),
+        pitch: FLY_PITCH - STANCE_PITCH + 0.03 * flyHeave(p, -0.08),
+        neck: [0, FLY_SKULL.y - STANCE_SKULL.y - 0.035 * flyHeave(p, 0.08), FLY_SKULL.z - STANCE_SKULL.z],
+        rise: FLY_RISE - 0.45,
+        head: { pitch: FLY_HEAD_PITCH - STANCE_HEAD_PITCH },
+    };
+}
+
+/** Draws the hind legs up under the body for flight, by `k` (0 hanging .. 1 tucked): the knees come forward and the feet fold back up beneath the thighs, claws ready. */
+function tuckLegs(rig, k) {
+    if (!k) return;
+    for (const side of ["L", "R"]) {
+        rig.bend(["Thigh" + side], X, -1.5 * k);
+        rig.bend(["Shin" + side], X, 2.9 * k);
+        rig.bend(["Foot" + side], X, 1.3 * k);
+    }
+}
+
+/**
+ * Turns the hind feet towards lying flat, as a planted foot does (`weight` 0 .. 1), so a
+ * foot about to be planted, or just off the ground, eases into it or out of it instead of
+ * snapping flat or out of flat in one frame.
+ */
+function flatFeet(rig, weight) {
+    if (weight <= 0) return;
+    for (const f of rig.feet) {
+        const now = f.foot.getWorldQuaternion(new THREE.Quaternion());
+        const spin = now.clone().slerp(f.q, weight).multiply(now.invert());
+        if (spin.w < 0) spin.set(-spin.x, -spin.y, -spin.z, -spin.w);
+        const half = Math.sqrt(Math.max(0, 1 - spin.w * spin.w));
+        if (half < 1e-6) continue;
+        rig.bend(["Foot" + f.side], V(spin.x / half, spin.y / half, spin.z / half), 2 * Math.acos(Math.min(1, spin.w)));
+    }
+}
+
+/**
+ * Crouching for a take-off or after a landing, by the stance's `lift` and `forward`: the
+ * tail still lies along the stance's path on the ground, its first point following the
+ * hips down, and the folded wings' skin still runs along the flanks.
+ */
+function flightCrouch(rig, lift, forward) {
+    rig.tailAlong(TAIL_PATH.map(([x, y, z], i) => (i ? V(x, y, z) : V(x, y + lift, z + forward))));
+    for (const [side, s] of SIDES) rig.placeWing(side, STANCE_WRIST(s), { fingers: (i) => rig.foldedFinger(side, i), edge: rig.foldedEdge(side).add(V(0, lift, 0)) });
+}
+
+/** In the air the tail streams out behind the hips, sagging a little (`weight` blends from the current pose). */
+function stretchTail(rig, weight = 1) {
+    const hips = rig.B.Spine001.getWorldPosition(new THREE.Vector3());
+    rig.tailAlong([hips.clone().add(V(0, -0.03, -0.75)), hips.add(V(0, -0.1, -1.85))], weight);
+}
+
+/**
+ * Flying, one beat per loop: the wings drive down from high over the back to well below
+ * the belly, spread wide and swinging forward, then come up slowly, half folded and
+ * feathered. The body heaves up on each downstroke and sinks on the upstroke; the neck
+ * gives a little, so the head stays steady and keeps looking ahead, and the tail swings
+ * against the body a moment behind it. The hind legs are tucked up.
+ */
+function flyPose(t, rig) {
+    const p = t / FLY_BEAT;
+    stand(rig, flyOffsets(p));
+    for (const [side, s] of SIDES) flightWing(rig, side, s, flyStroke(p));
+    rig.plant = 0;
+    tuckLegs(rig, 1);
+    stretchTail(rig);
+    rig.tail({ lift: -0.08 * flyHeave(p, 0.14) });
+}
+
+export const fly = { name: "fly", duration: FLY_BEAT, loop: true, airborne: true, pose: flyPose };
+
+/** How long the take-off takes, in seconds; it ends on the wings' top, where the fly clip's beat starts. */
+export const TAKEOFF_TIME = 1.3;
+/** When the take-off's hind legs have straightened and its feet leave the ground: the board starts lifting the dragon then. */
+export const TAKEOFF_LAUNCH = 0.82;
+/**
+ * How deep the take-off crouches (the body's lift), how high the body is once the hind legs
+ * have straightened (their feet only just on the ground), and how long the push from the one
+ * to the other takes.
+ */
+const TAKEOFF_CROUCH = -0.17;
+const TAKEOFF_REACH = -0.02;
+const TAKEOFF_PUSH = 0.18;
+/** How fast the body is rising as the feet leave the ground (units per second): the push speeds up evenly out of the crouch. The board's flight path rises from there at this speed. */
+export const TAKEOFF_RISE = (2 * (TAKEOFF_REACH - TAKEOFF_CROUCH)) / TAKEOFF_PUSH;
+
+/**
+ * Taking off: it sinks deep onto its haunches, eyes on the way ahead, while its wrists come
+ * off the ground and the wings unfurl and rise high over its back (by 0.5 s). It holds
+ * there a moment, coiled, then drives the wings down in one huge stroke; on the
+ * downstroke its hind legs straighten and push it off the ground, and the hind feet are
+ * the last to leave (TAKEOFF_LAUNCH). The wings come up again half folded, the legs tuck
+ * up and the tail streams out, into the flight's beat.
  */
 export const takeoff = {
     name: "takeoff",
-    duration: 0.4,
+    duration: TAKEOFF_TIME,
     loop: false,
     airborne: true,
     pose(t, rig) {
-        const crouch = keys(t, [[0, 0], [0.12, 1], [0.22, 0]]);
-        const open = keys(t, [[0.1, 0], [0.3, 1]]);
+        const cruise = flyOffsets(0);
+        // into the crouch, then the push: evenly faster up out of it until the legs are
+        // straight and the feet leave; in the air the body eases to the flight's heave
+        const pushFrom = TAKEOFF_LAUNCH - TAKEOFF_PUSH;
+        let lift;
+        if (t < pushFrom) lift = TAKEOFF_CROUCH * keys(t, [[0.04, 0], [0.5, 0.93], [pushFrom, 1]]);
+        else if (t < TAKEOFF_LAUNCH) lift = TAKEOFF_CROUCH + (TAKEOFF_REACH - TAKEOFF_CROUCH) * ((t - pushFrom) / TAKEOFF_PUSH) ** 2;
+        else lift = TAKEOFF_REACH + (cruise.lift - TAKEOFF_REACH) * keys(t, [[TAKEOFF_LAUNCH, 0], [TAKEOFF_TIME, 1]]);
+        const crouch = Math.max(0, lift / TAKEOFF_CROUCH);
+        // from the launch, the body takes the flight's attitude
+        const air = keys(t, [[TAKEOFF_LAUNCH - 0.08, 0], [TAKEOFF_TIME, 1]]);
+        // it sits back onto its haunches, then lunges forward into the push
+        const forward = keys(t, [[0, 0], [0.5, -0.06], [TAKEOFF_LAUNCH, 0.08], [TAKEOFF_TIME, 0]]);
         stand(rig, {
-            lift: -0.08 * crouch,
-            pitch: 0.11 * open,
-            neck: [0, -0.1 * open, 0.12 * open],
-            head: { pitch: 0.1 * open },
-            wrists: 1 - open,
-            wings: { raise: keys(t, [[0.1, -0.45], [0.25, -0.2], [0.4, -0.65]]), spread: 0.3 * open },
+            lift,
+            // the chest dips into the crouch, then rears as the wings go up and lunges forward with the downstroke
+            pitch: keys(t, [[0, 0], [0.35, -0.15], [0.6, -0.12], [0.76, 0.04]]) * (1 - air) + cruise.pitch * air,
+            forward,
+            breath: keys(t, [[0.2, 0], [0.6, 1], [0.9, 0]]),
+            // the neck draws down into the crouch, then reaches out ahead into the flight's
+            neck: [0, -0.1 * crouch * (1 - air) + cruise.neck[1] * air, 0.04 * crouch * (1 - air) + cruise.neck[2] * air],
+            rise: cruise.rise * air,
+            head: { pitch: cruise.head.pitch * air },
+            jaw: keys(t, [[0.55, 0], [0.75, 0.3], [1.1, 0]]),
         });
-        rig.plant = 1 - keys(t, [[0.18, 0], [0.34, 1]]);
-        stretchTail(rig, open);
+        // the wrists come off the ground and the wings unfurl high over the back, hold, then
+        // drive down hard and come up again half folded to the top of the flight's beat
+        const wings = {
+            stroke: keys(t, [[0.12, 0.5], [0.32, 0.8], [0.52, 1.22], [0.64, 1.28], [0.93, -0.25], [TAKEOFF_TIME, FLY_TOP]]),
+            reach: keys(t, [[0.12, 0.62], [0.3, 0.66], [0.52, 1], [0.93, 1], [1.12, 0.65], [TAKEOFF_TIME, 1]]),
+            sweep: keys(t, [[0.64, 0], [0.85, 0.3], [0.93, 0.25], [1.12, -0.2], [TAKEOFF_TIME, 0]]),
+            fan: keys(t, [[0.12, 0], [0.3, 0.1], [0.52, 1], [0.93, 1], [1.1, 0.35], [1.28, 1]]),
+            twist: keys(t, [[0.12, 0.9], [0.32, 0.8], [0.52, 0], [0.64, 0], [0.8, -0.15], [0.93, 0], [1.1, 0.4], [1.28, 0.05], [TAKEOFF_TIME, 0]]),
+        };
+        const open = keys(t, [[0.1, 0], [0.32, 1]]);
+        flightCrouch(rig, Math.min(0, lift), forward);
+        for (const [side, s] of SIDES) flightWing(rig, side, s, wings, open);
+        // the hind feet stay planted through the push and leave last, then tuck up
+        rig.plant = keys(t, [[TAKEOFF_LAUNCH, 1], [1.0, 0]]);
+        tuckLegs(rig, keys(t, [[1.0, 0], [TAKEOFF_TIME, 1]]));
+        flatFeet(rig, keys(t, [[1.0, 1], [1.2, 0]]));
+        stretchTail(rig, keys(t, [[0.65, 0], [TAKEOFF_TIME, 1]]));
+        // the tail comes up off the ground, tense, as it crouches, and streams out once it is up
+        rig.tail({ lift: 0.1 * crouch * (1 - air) - 0.08 * flyHeave(0, 0.14) * air });
     },
 };
 
+/** When the landing's hind feet touch the ground, in seconds into the clip: the board sets the dragon down then. */
+export const LAND_TOUCHDOWN = 0.6;
+/** How high the body is as the hind feet touch down, the legs straight and reaching for the ground (the body's lift), and how deep the crouch after it goes. */
+const LAND_REACH = -0.03;
+const LAND_CROUCH = -0.18;
+/** How fast the body is still sinking as the feet touch down (units per second): the crouch takes it up, slowing evenly to a stop at its deepest. The board's flight path comes down at this speed. */
+export const LAND_SINK = 1.5;
+/** When the wrists slam down into the stance. */
+const LAND_SLAM = 0.74;
+/** How long the landing takes, and when it has settled enough for the next clip to take over (its last moments pass in the crossfade): the board holds back the dragon's next move until then. */
+const LAND_TIME = 1.4;
+export const LAND_SETTLED = 1.2;
+
 /**
- * Landing: the wings flare up and forward to brake, the wrists reach down for the ground and
- * fold back into front legs, and the body sinks into a small crouch as the feet touch down.
+ * Landing: from the top of a wing beat it flares, rearing up with the wings swung forward
+ * and cupped, and backs them down hard to brake while the hind legs reach down. The feet
+ * hit the ground at LAND_TOUCHDOWN and the body sinks on into a deep crouch under its
+ * weight; the chest pitches forward and the wrists slam down into the stance (LAND_SLAM).
+ * The jolt runs on from the shoulders to the neck, the head and last the tail, and it
+ * rises out of the crouch, overshooting a little, and settles.
  */
 export const land = {
     name: "land",
-    duration: 0.45,
+    duration: LAND_TIME,
     loop: false,
     airborne: true,
     pose(t, rig) {
-        const down = keys(t, [[0.2, 0], [0.42, 1]]);
+        const cruise = flyOffsets(0);
+        // the legs reach down for the ground; the feet touch down with the body still sinking
+        // at LAND_SINK, and the crouch slows it evenly to a stop at its deepest
+        const depth = LAND_REACH - LAND_CROUCH;
+        const absorb = (2 * depth) / LAND_SINK;
+        const since = t - LAND_TOUCHDOWN;
+        let lift;
+        if (since < 0) lift = keys(t, [[0, cruise.lift], [0.45, LAND_REACH]]);
+        else if (since < absorb) lift = LAND_REACH - LAND_SINK * since + ((LAND_SINK * LAND_SINK) / (4 * depth)) * since * since;
+        else lift = keys(t, [[LAND_TOUCHDOWN + absorb, LAND_CROUCH], [1.15, 0]]);
+        // the jolt of the wrists slamming down, felt a moment later further along the body
+        const jolt = (lag) => keys(t, [[LAND_SLAM + lag - 0.04, 0], [LAND_SLAM + lag + 0.04, 1], [LAND_SLAM + lag + 0.3, 0]]);
+        // the shoulders take it first (bent before the stance places the wrists, so they stay planted)
+        rig.back({ pitch: -0.06 * jolt(0.02) });
+        // from the body's flight attitude into the stance
+        const ground = keys(t, [[0.1, 0], [0.55, 1]]);
+        // the feet reach forward ahead of the body, and the body carries on over them as they land
+        const forward = keys(t, [[0.1, 0], [0.45, -0.07], [LAND_TOUCHDOWN, -0.05], [0.84, 0.05], [LAND_TIME, 0]]);
         stand(rig, {
-            lift: -0.05 * keys(t, [[0.32, 0], [0.4, 1], [0.45, 0.6]]),
-            pitch: 0.11 * (1 - down) + 0.08 * keys(t, [[0, 0], [0.15, 1], [0.32, 0]]),
-            neck: [0, -0.1 * (1 - down), 0.12 * (1 - down)],
-            head: { pitch: 0.1 * (1 - down) },
-            wrists: down,
-            wings: { raise: keys(t, [[0, -0.65], [0.15, -0.22], [0.3, -0.4]]), sweep: keys(t, [[0, 0], [0.15, 0.4], [0.3, 0]]), spread: 0.3 * (1 - down) },
+            lift,
+            // it rears up into the flare, and pitches forward as the wrists come down
+            pitch: cruise.pitch * (1 - ground) + keys(t, [[0.1, 0], [0.35, 0.14], [LAND_TOUCHDOWN, 0.08], [LAND_SLAM + 0.04, -0.12], [1.08, 0.015], [LAND_TIME, 0]]),
+            forward,
+            breath: keys(t, [[0.1, 0], [0.4, 1], [LAND_SLAM, 0.3], [LAND_TIME, 0]]),
+            neck: [0, cruise.neck[1] * (1 - ground) - 0.07 * jolt(0.06), cruise.neck[2] * (1 - ground) - 0.03 * jolt(0.06)],
+            rise: cruise.rise * (1 - ground),
+            // the head keeps its eyes on the ground ahead, then nods with the jolt
+            head: { pitch: cruise.head.pitch * (1 - ground) - 0.1 * jolt(0.1) },
+            jaw: 0.25 * jolt(0.05),
         });
-        rig.plant = keys(t, [[0.25, 0], [0.4, 1]]);
-        stretchTail(rig, 1 - down);
+        // the wings flare forward and cupped, back down hard to brake, then fold as the wrists slam down
+        const wings = {
+            stroke: keys(t, [[0, FLY_TOP], [0.22, 0.8], [0.48, 0.05], [LAND_TOUCHDOWN, 0.3]]),
+            sweep: keys(t, [[0, 0], [0.22, 0.55], [0.48, 0.65], [LAND_TOUCHDOWN, 0.4]]),
+            twist: keys(t, [[0, 0], [0.22, -0.7], [0.48, -0.9], [LAND_TOUCHDOWN, -0.4]]),
+            reach: keys(t, [[0.48, 1], [LAND_TOUCHDOWN, 0.9]]),
+        };
+        // the wrists come down faster and faster, onto the ground at LAND_SLAM
+        const fall = Math.min(1, Math.max(0, (t - LAND_TOUCHDOWN) / (LAND_SLAM - LAND_TOUCHDOWN)));
+        flightCrouch(rig, Math.min(0, lift), forward);
+        for (const [side, s] of SIDES) flightWing(rig, side, s, wings, 1 - fall * fall, keys(t, [[LAND_TOUCHDOWN - 0.04, 1], [LAND_SLAM - 0.02, 0]]));
+        // the hind legs come down out of the tuck and reach for the ground
+        rig.plant = keys(t, [[0.42, 0], [0.55, 1]]);
+        tuckLegs(rig, 1 - keys(t, [[0.05, 0], [0.42, 1]]));
+        flatFeet(rig, keys(t, [[0.05, 0], [0.25, 1]]));
+        stretchTail(rig, 1 - keys(t, [[0.45, 0], [1.0, 1]]));
+        // the tail swings up against the flare and holds there, then slams down last of all, after the wrists
+        // (kept off the ground while the hips are low in the crouch)
+        rig.tail({ lift: -0.08 * flyHeave(0, 0.14) * (1 - ground) + 0.14 * keys(t, [[0.1, 0], [0.4, 1], [LAND_SLAM + 0.08, 1], [LAND_SLAM + 0.2, 0]]) + 0.1 * Math.max(0, lift / LAND_CROUCH) * ground });
     },
 };
 

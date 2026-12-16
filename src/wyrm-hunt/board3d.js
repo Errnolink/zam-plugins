@@ -784,17 +784,10 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         if (view.dragon) {
             const to = hexCentre(view.dragon.pos[0], view.dragon.pos[1]);
             if (!D.pos || first) {
+                this.dragonGrounded();
                 D.figure.position.copy(to);
                 D.states.send("reset");
-            } else if (!D.pos.equals(to)) {
-                D.move = {
-                    from: D.figure.position.clone(),
-                    to,
-                    t: 0,
-                    fly: D.nextFly,
-                };
-                if (D.nextFly) D.states.send("takeoff");
-            }
+            } else if (!D.pos.equals(to)) this.moveDragon(to, D.nextFly);
             D.nextFly = false;
             D.pos = to;
             D.hex = view.dragon.pos.slice();
@@ -881,9 +874,20 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         label.title = title;
     }
 
-    /** Animates the effects of a move. `winner` is the side that just won, if any. */
+    /**
+     * Animates the effects of a move. `winner` is the side that just won, if any. The
+     * dragon's own move starts at once (see update); while the dragon is in the air, the
+     * rest waits until it has landed, so it never bites, guards or takes a blow in flight.
+     */
     play(fx, winner, reason) {
         const list = fx || [];
+        const move = list.find((f) => f.t === "dragon");
+        if (move) this.dragon.nextFly = !!move.fly;
+        if (!this.dragonAfterLanding(() => this.playEffects(list, winner, reason))) this.playEffects(list, winner, reason);
+    }
+
+    /** Animates the effects of a move with the dragon on the ground (see play). */
+    playEffects(list, winner, reason) {
         // A bite or fire plays out once its outcome is known. When the defender may still
         // block, the outcome arrives with their answer, so the dragon rears up (or draws its
         // breath) and waits.
@@ -920,8 +924,7 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
         let wounds = 0;
         for (const f of list) {
             if (handled.has(f)) continue;
-            if (f.t === "dragon") this.dragon.nextFly = !!f.fly;
-            else if (f.t === "attack") continue;
+            if (f.t === "dragon" || f.t === "attack") continue;
             else if (f.t === "net") {
                 // the Netter throws once the dragon has landed, and the net settles on it
                 // NET_FLIGHT seconds into the throw (see animateDragon)
