@@ -1,0 +1,54 @@
+{
+  "format": 1,
+  "name": "Zam decorations",
+  "items": [
+    {
+      "id": "lights-top",
+      "name": "Christmas lights",
+      "slot": "frameTop",
+      "rev": 1,
+      "file": "frames/lights-top.png",
+      "thumb": "thumbs/lights-top.png",
+      "mime": "image/png",
+      "sha256": "df3147ae7c8c5f84f2ca883618cb843868bb875065e430559f4ae4ab12b8d744",
+      "size": 110115,
+      "thumbSha256": "aa56de0f4368a8b2cfb13bf111cb505e60c4494dc4c3672b552836854e3b8eb0"
+    },
+    {
+      "id": "lights-bottom",
+      "name": "Christmas lights",
+      "slot": "frameBottom",
+      "rev": 1,
+      "file": "frames/lights-bottom.png",
+      "thumb": "thumbs/lights-bottom.png",
+      "mime": "image/png",
+      "sha256": "cb47af09e5857eab962addcf99ec84611904029cfd2ad60d5a6d65592b963add",
+      "size": 89916,
+      "thumbSha256": "ea182ac5f791560465cd700da19e60c4ffc98974b3c48588e622a1f16c14177b"
+    },
+    {
+      "id": "snowfall",
+      "name": "Snowfall",
+      "slot": "profileEffect",
+      "rev": 3,
+      "file": "effects/snowfall.svg",
+      "thumb": "thumbs/snowfall.png",
+      "mime": "image/svg+xml",
+      "sha256": "23105852f6fd3f3919006b4b7441fcac79ac8035f39d19d8e0379af2d10358d7",
+      "size": 31886,
+      "thumbSha256": "118d561b8c2b9f2b7426c60f4a07bcf6a0c8b03a4b194f485376003c6d7856cd"
+    },
+    {
+      "id": "santa-sleigh",
+      "name": "Santa's sleigh",
+      "slot": "profileEffect",
+      "rev": 2,
+      "file": "effects/santa-sleigh.svg",
+      "thumb": "thumbs/santa-sleigh.png",
+      "mime": "image/svg+xml",
+      "sha256": "3537894b00cdbd0334ca2e2c134f482136c4fc96a0bb830d315a2837a890db59",
+      "size": 22347,
+      "thumbSha256": "cf9d26ecf845ecf93199b433d8c14fa3bea185ae19f6ee61d451b3561995233e"
+    }
+  ]
+}

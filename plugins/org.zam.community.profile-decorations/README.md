@@ -43,18 +43,30 @@ references). They are never shown from a raw media URL, not even as the
 local preview before the upload finishes, so on Zam versions without that
 API an SVG decoration simply doesn't show.
 
-## Stock decorations
+## Stock decorations and stores
 
-Some rows have an **Or pick one:** strip with built-in decorations:
+Each row has an **Or pick one:** strip. The avatar row has built-in
+headwear (Santa hat, Birthday hat, Fedora, Crown, and Cat ears, drawn at
+twice the avatar's size so it has room), which works offline.
 
-- Avatar decoration: Santa hat, Birthday hat, Fedora, Crown, and Cat ears,
-  drawn at twice the avatar's size so the headwear has room.
-- Profile effect: Snowfall and Santa's sleigh (animated).
-- Profile frame (top) and (bottom): Christmas lights (twinkling).
+Everything else comes from **decoration stores**: a store is an
+`index.json` listing decorations, hosted anywhere over https (a GitHub
+repo works). The official **Zam decorations** store is
+[`decorations/`](../../decorations) in this repo: Christmas lights for the
+top and bottom frames, and the Snowfall and Santa's sleigh effects (smooth
+animated SVGs). New items there show up without a plugin update.
 
-Clicking one uploads it like any other decoration. Each stock item is
-uploaded once per account and reused after that. The animated ones ship as
-plugin asset files under `assets/stock/`.
+Add other stores under **Decoration stores** in this plugin's settings,
+by the URL of their `index.json`. Third-party stores are run by whoever
+publishes them; they aren't reviewed, and the picker labels them as such.
+To make one, see [`decorations/README.md`](../../decorations/README.md).
+
+Every store file is checked against the size and SHA-256 in its index
+before upload, and must pass the same type and size rules as a file you
+pick yourself (SVGs still only show through Zam's sanitizer). Indexes are
+kept for 6 hours; **Refresh decoration stores** under the rows fetches
+them again. Clicking an item uploads it like any other decoration, once
+per account; later picks reuse that upload until the item's `rev` changes.
 
 ## What other people see
 

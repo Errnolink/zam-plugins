@@ -1,7 +1,7 @@
 {
   "id": "org.zam.community.profile-decorations",
   "name": "Profile Decorations",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "description": "Profile flair in Settings → Account — an avatar decoration, an animated profile effect, top/bottom profile frames, and a nameplate, from your own images or SVGs or stock picks like Christmas lights and snowfall — and renders them on avatars, profile cards, and member and DM rows.",
   "author": "Anonymous",
   "entry": "main.js",
@@ -19,28 +19,21 @@
       "label": "Always animate",
       "default": false,
       "description": "Play animated avatar decorations and video nameplates all the time, instead of only while you hover their row or message."
-    }
-  ],
-  "assets": [
-    {
-      "path": "assets/stock/lights-top.png",
-      "sha256": "df3147ae7c8c5f84f2ca883618cb843868bb875065e430559f4ae4ab12b8d744",
-      "size": 110115
     },
     {
-      "path": "assets/stock/lights-bottom.png",
-      "sha256": "cb47af09e5857eab962addcf99ec84611904029cfd2ad60d5a6d65592b963add",
-      "size": 89916
-    },
-    {
-      "path": "assets/stock/snowfall.svg",
-      "sha256": "23105852f6fd3f3919006b4b7441fcac79ac8035f39d19d8e0379af2d10358d7",
-      "size": 31886
-    },
-    {
-      "path": "assets/stock/santa-sleigh.png",
-      "sha256": "1a3eed13220258413dd2e716fe2852862cd52ae08f54002763f8fa6da1efbcf9",
-      "size": 501161
+      "key": "stores",
+      "type": "list",
+      "label": "Decoration stores",
+      "description": "Extra stores to pick decorations from, besides the built-in Zam store: the https:// address of each store's index.json. Stores are run by whoever publishes them and aren't reviewed.",
+      "fields": [
+        {
+          "key": "url",
+          "type": "text",
+          "label": "Index URL",
+          "placeholder": "https://raw.githubusercontent.com/you/your-repo/main/index.json"
+        }
+      ],
+      "default": []
     }
   ]
 }
