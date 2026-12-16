@@ -1,0 +1,67 @@
+# Profile Decorations
+
+Discord-style profile flair for Zam: upload an **avatar decoration**, an
+animated **profile effect**, top/bottom **profile frames**, and a **nameplate**
+from new upload fields in **Settings → Account → Profile decorations**, and
+the plugin renders them where Discord puts them.
+
+| Flair                | Where it shows                                                                                                               |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Avatar decoration    | Over your avatar in member lists, timelines, profile cards, and the bottom-left account panel                                |
+| Profile effect       | Animated overlay across your profile card                                                                                    |
+| Profile frame top    | Art extending above your profile card (desktop popout only)                                                                  |
+| Profile frame bottom | Art extending below your profile card (desktop popout only)                                                                  |
+| Nameplate            | Background behind your rows in the member list and DM list, and behind the bottom-left account panel (image or looping WebM) |
+
+Every profile card also gets a **Profile decorations** dropdown (like the
+sessions field) previewing that user's equipped flair.
+
+## Uploading
+
+Open **Settings → Account** and find **Profile decorations** next to your
+avatar and display name. The same form is also on its own **Profile
+decorations** page under Plugins in Settings, which does not depend on the
+Account page layout. Each row takes one file (PNG, JPEG, GIF, or WebP;
+nameplates also take WebM, up to 8 MB):
+
+1. **Upload** picks and uploads the file to your homeserver's media store.
+2. The preview updates immediately; **Remove** clears that slot.
+
+The `src/profile-decorations/example_images/example_assets/` folder in this repo has one of each type
+to try: `avatar_decoration.png` (animated), `profile_effects.png` (animated),
+`profile_frame_top.png`, `profile_frame_bottom.png`, and `nameplate.webm`.
+
+## Stock decorations
+
+Under the avatar decoration row there is an **Or pick one:** strip with
+built-in decorations: Santa hat, Birthday hat, Fedora, Crown, and Cat ears.
+Clicking one renders it to a 512x512 PNG in the browser and uploads it like
+any other avatar decoration. Each stock item is uploaded once and reused
+after that.
+
+## What other people see
+
+- Your decorations sync to your other devices through account data.
+- On servers with extended profiles (MSC4133), they also publish to a
+  `org.zam.community.decorations` profile property, so other users running
+  this plugin render your flair. Servers without extended profiles fall back
+  to account data plus local storage, which are self-only: you see your own
+  decorations, and everyone else sees theirs.
+- Nothing else is uploaded. The plugin never sends messages, receipts, tags,
+  or room state, and it never moves or removes Zam's DOM nodes — it only
+  decorates rows with reversible inline styles plus its own overlay nodes,
+  which are removed when the plugin unloads.
+
+## Limits
+
+- Nameplates dress member-list rows, DM rows, and the bottom-left account
+  panel; like Discord's visual row order, assistive tech may still follow
+  Zam's underlying DOM order.
+- Video nameplates loop muted, like Discord's animated plates.
+- Profile frames are desktop-popout art: in the mobile bottom-sheet layout
+  they stay off, since there are no card edges for them to wrap.
+- Avatars inside message link embeds and read-receipt clusters are left
+  alone: they show other users, but carry no user marker, so attributing a
+  decoration there would paint the wrong person's flair.
+- Profile frames extend beyond the card, so the card's clipping is lifted
+  while frames are equipped.

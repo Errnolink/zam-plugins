@@ -1,0 +1,15 @@
+{
+  "id": "org.zam.community.profile-decorations",
+  "name": "Profile Decorations",
+  "version": "1.2.0",
+  "description": "Upload Discord-style profile flair in Settings → Account — an avatar decoration, an animated profile effect, top/bottom profile frames, and a nameplate — and renders them on avatars, profile cards, and member and DM rows.",
+  "author": "Anonymous",
+  "entry": "main.js",
+  "minAppVersion": "1.65.1",
+  "capabilities": [
+    "ui",
+    "storage",
+    "rooms:read",
+    "unsafe"
+  ]
+}

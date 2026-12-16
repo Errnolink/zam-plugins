@@ -41,6 +41,14 @@
             "description": "Turn voice messages into text on your device (OpenAI Whisper, base model). Adds \"Transcribe\" to a voice message's menu; downloads about 105 MB the first time.",
             "author": "az4521",
             "path": "plugins/com.zam.whisper"
+        },
+        {
+            "id": "org.zam.community.profile-decorations",
+            "name": "Profile Decorations",
+            "version": "1.2.0",
+            "description": "Upload Discord-style profile flair in Settings → Account — an avatar decoration, an animated profile effect, top/bottom profile frames, and a nameplate — and renders them on avatars, profile cards, and member and DM rows.",
+            "author": "Anonymous",
+            "path": "plugins/org.zam.community.profile-decorations"
         }
     ],
     "widgets": [
