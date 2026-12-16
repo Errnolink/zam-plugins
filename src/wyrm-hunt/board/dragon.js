@@ -23,6 +23,10 @@ const BEAT_CLIMB = 0.35;
 /** How fast the dragon is still rising at the top of an upstroke, and as its wings finish a downstroke (units per second). */
 const BEAT_FLOAT = 0.1;
 const BEAT_SURGE = 1.3;
+/** At most how far from the dragon a dwarf on the next hex stands (its centre is √3 away, the hex after that twice as far). */
+const NEAR_HEX = 2.5;
+/** About how far ahead of the dragon's centre breatheClose holds its jaws (measured on the clip). */
+const CLOSE_MOUTH_AHEAD = 0.83;
 
 /** The cubic curve through keys [[time, value, slope], ...] (slope per unit of time) at time `s`; outside the keys it holds the end values. */
 function curve(s, list) {
@@ -484,11 +488,32 @@ export const dragonMethods = {
     },
 
     /**
+     * Makes the breathe state play the breath `name`: "far" (breathe) or "close" (breatheClose).
+     * A breath already playing (an inhale's opening) goes on in the other one from the same
+     * moment, which looks the same until the strike, as both open alike.
+     */
+    useBreath(name) {
+        const D = this.dragon;
+        D.breaths ??= { far: D.actions.breathe, close: D.actions.breatheClose };
+        const next = D.breaths[name];
+        const playing = D.actions.breathe;
+        if (next === playing) return;
+        D.actions.breathe = next;
+        if (D.clip !== "breathe") return;
+        next.reset();
+        next.time = playing.time;
+        next.play();
+        playing.crossFadeTo(next, 0.1, false);
+    },
+
+    /**
      * Breathes fire in direction `dir`. `outcomes` are the hit and block effects for the
      * dwarves in the line: each reacts when the flames reach him (see fireReactions). A dwarf
      * with others behind him dives flat under the fire; the last one in the line raises his guard
-     * and the fire parts around him. Returns the seconds until the fire has reached the last
-     * of them.
+     * and the fire parts around him. A dwarf on the next hex who turns the fire aside or takes it
+     * is breathed on from close: the dragon keeps its head low and back (breatheClose) and the
+     * flame strikes him there, on his guard's face or his chest, before it flows on past him
+     * (see fireStrikePoint). Returns the seconds until the fire has reached the last of them.
      */
     resolveFire(dir, outcomes) {
         const D = this.dragon;
@@ -502,7 +527,6 @@ export const dragonMethods = {
         const skip = D.act && D.act.kind === "inhale" ? Math.min(D.act.t, BREATHE_FROM_INHALE) : 0;
         const start = BREATHE_FIRE - skip;
         D.act = { kind: "fire", t: skip, dir, events: this.stompDust(BREATHE_STOMPS, skip) };
-        D.states.send("breathe");
         // where along the burst each dwarf stands, 0 at the dragon and 1 at the burst's end
         const reach = far.clone().sub(D.figure.position).setY(0);
         const length = reach.length();
@@ -511,15 +535,26 @@ export const dragonMethods = {
             .map((f) => ({ f, d: this.dwarves[f.target], along: this.dwarves[f.target].figure.position.clone().sub(D.figure.position).setY(0).dot(reach) / length }))
             .sort((a, b) => a.along - b.along);
         const reactions = fireReactions(line.map((x) => x.f.t === "block"));
+        // the first dwarf in the line, if he stands on the next hex and does not dive flat (one
+        // who does lies under the jaws, and the far breath passes over him)
+        const near = line.length && reactions[0] !== "duck" && line[0].d.figure.position.distanceTo(D.figure.position) < NEAR_HEX ? line[0] : null;
+        const via = near && this.fireStrikePoint(near.f.target, reactions[0] === "deflect");
+        // breathed from close, the flame reaches him as soon as it has crossed the gap from the jaws
+        if (near) near.along = (via.clone().sub(D.figure.position).setY(0).length() - CLOSE_MOUTH_AHEAD) / length;
+        this.useBreath(near ? "close" : "far");
+        D.states.send("breathe");
         const blockers = [];
         line.forEach((x, k) => {
-            if (reactions[k] !== "hit") blockers.push({ pos: x.d.figure.position, duck: reactions[k] === "duck" });
+            if (reactions[k] === "hit") return;
+            // how far in front of him his guard's face is (see FireBurst)
+            const guard = reactions[k] === "deflect" ? this.fireStrikePoint(x.f.target, true).sub(x.d.figure.position).setY(0).length() : 0;
+            blockers.push({ pos: x.d.figure.position, duck: reactions[k] === "duck", reach: guard });
         });
         this.later(start, () => {
             const to = far.clone();
             to.y = 0.4;
             // the flames keep leaving the mouth as the head moves while it breathes out
-            this.fire.start(() => mouthTip(D.bones), to, blockers);
+            this.fire.start(() => mouthTip(D.bones), to, blockers, via);
         });
         // the flame front travels the burst's length in about 0.6 s (see FireBurst.tick)
         let last = start;
@@ -530,10 +565,15 @@ export const dragonMethods = {
                 this.later(Math.max(0, at - 0.35), () => this.duckDwarf(f.target, 0.9));
                 this.later(at, () => this.popText(d.figure, DWARF_HEIGHT + 0.3, "Dodged", "blocked"));
             } else if (reactions[k] === "deflect") {
-                this.later(Math.max(0, at - 0.3), () => this.blockDwarf(f.target, 0.9));
+                // breathed at from close, his guard is up well before the flame crosses the gap, and
+                // stays up while it pours (1.3 s, see FireBurst)
+                const close = near && k === 0;
+                this.later(Math.max(0, at - (close ? 0.45 : 0.3)), () => this.blockDwarf(f.target, close ? 1.3 : 0.9));
                 this.later(at, () => {
                     const toDragon = D.figure.position.clone().sub(d.figure.position).setY(0).normalize();
-                    this.sparkBurst(d.figure.position.clone().addScaledVector(toDragon, 0.35).setY(0.6), toDragon, { color: "#ffb060" });
+                    // sparks fly off his guard where the flame strikes it
+                    const spot = close ? via : d.figure.position.clone().addScaledVector(toDragon, 0.35).setY(0.6);
+                    this.sparkBurst(spot, toDragon, { color: "#ffb060" });
                     this.popText(d.figure, DWARF_HEIGHT + 0.3, "Blocked", "blocked");
                 });
             } else

@@ -3,7 +3,7 @@
 
 import * as THREE from "three";
 import { DWARF_IDLE, DWARF_SHIELD, DWARF_HEIGHT, buildDwarfFigure } from "./models.js";
-import { turnAngle, yawTowards, smooth, hexCentre, aimBone } from "./geometry.js";
+import { turnAngle, yawTowards, smooth, hexCentre, aimBone, rotateWorld } from "./geometry.js";
 
 // A dead dwarf lies this far from its hex's centre (the hex's inner radius is about 0.87),
 // its body about LIE_LENGTH long; it has settled LIE_END seconds after it starts to fall.
@@ -47,6 +47,15 @@ const BITE_PARRY_WEAPONS = {
     "1H_Axe_Offhand": { axis: new THREE.Vector3(0, 1, 0), blade: true },
     "2H_Crossbow": { axis: new THREE.Vector3(0, 0, 1), flat: new THREE.Vector3(0, 1, 0) },
 };
+// against fire the Warden swings his whole shield arm up about the shoulder by FIRE_SHIELD_LIFT
+// (radians) from his Block, the hand turned back by as much so the shield stays upright, and
+// holds it before his face and chest, square to the flame (turned in as against a bite). Breathed at from close,
+// the flame strikes the shield's face FIRE_SHIELD_FACE (metres: in front of his centre, above
+// the ground); it strikes the others' crossed weapons at BITE_PARRY_CROSS, and a dwarf who takes
+// it full on at FIRE_BODY, his chest
+const FIRE_SHIELD_LIFT = 0.9;
+const FIRE_SHIELD_FACE = new THREE.Vector2(0.4, 0.62);
+const FIRE_BODY = new THREE.Vector2(0.25, 0.6);
 
 /** The rotation that turns direction `a` to `b` and, about it, direction `c` (across `a`) as near to `d` as it goes. */
 function alignTurn(a, c, b, d) {
@@ -168,34 +177,50 @@ export const dwarfMethods = {
 
     /**
      * Dwarf i blocks: the Warden raises his shield, the others sweep their weapon up in both
-     * hands. With `hold` (seconds) the guard stays up that long, e.g. while fire washes past.
-     * Against a `bite` the guard is up 0.25 s after this call, before the jaws arrive: the
-     * Warden turns his shield shoulder in to meet them square, the others cross their weapons
-     * before their face and shove them out to meet the jaws (see parryPose).
+     * hands. With `hold` (seconds) he guards against fire, which washes past for that long:
+     * the Warden holds his shield up before his face and chest, turned square to the flame,
+     * and the others cross their weapons before their face, as against a bite. Against a
+     * `bite` the guard is up 0.25 s after this call, before the jaws arrive: the Warden turns
+     * his shield shoulder in to meet them square, the others cross their weapons before their
+     * face and shove them out to meet the jaws (see parryPose).
      */
     blockDwarf(i, hold = 0, bite = false) {
         const d = this.dwarves[i];
         if (!DWARF_SHIELD[i]) {
-            d.parry = { t: 0, len: 1 + hold, bite };
+            d.parry = { t: 0, len: 1 + hold, cross: bite || hold > 0 };
             return;
         }
         if (bite) {
             this.playDwarf(i, "Block", { then: DWARF_IDLE[i] });
             d.current.time = BITE_GUARD_FROM;
-            d.guardTurn = { t: 0, angle: BITE_GUARD_TURN };
+            d.guardTurn = { t: 0, angle: BITE_GUARD_TURN, len: BITE_GUARD_LEN };
             return;
         }
         if (!hold) {
             this.playDwarf(i, "Block", { then: DWARF_IDLE[i] });
             return;
         }
-        // the shield comes up quickly and stays up until the fire has passed
+        // the shield comes up quickly, high before his face and square to the flame, and stays
+        // up until the fire has passed
         this.playDwarf(i, "Block", { hold: true });
         d.current.timeScale = 1.6;
+        d.parry = { t: 0, len: hold + 0.4, shield: true };
+        d.guardTurn = { t: 0, angle: BITE_GUARD_TURN, len: hold + 0.4 };
         this.later(hold + 0.4, () => {
             d.current.timeScale = 1;
             if (!d.dead) this.playDwarf(i, DWARF_IDLE[i], { loop: true });
         });
+    },
+
+    /**
+     * Where fire breathed at dwarf i from close range strikes him (world space): the face of
+     * his guard if he turns it aside (`guarded`, see blockDwarf), else his chest.
+     */
+    fireStrikePoint(i, guarded) {
+        const d = this.dwarves[i];
+        const [reach, height] = !guarded ? [FIRE_BODY.x, FIRE_BODY.y] : DWARF_SHIELD[i] ? [FIRE_SHIELD_FACE.x, FIRE_SHIELD_FACE.y] : [BITE_PARRY_CROSS.z, BITE_PARRY_CROSS.y + d.root.position.y];
+        const toward = this.dragon.figure.position.clone().sub(d.figure.position).setY(0).normalize();
+        return d.figure.position.clone().addScaledVector(toward, reach).setY(d.figure.position.y + height);
     },
 
     /**
@@ -359,7 +384,7 @@ export const dwarfMethods = {
             const body = d.root;
             // turning into a guard against a bite is quick: it is square before the jaws arrive
             body.rotation.y = turnAngle(body.rotation.y, d.yaw, dt * (d.guardTurn ? 16 : 6));
-            if (d.guardTurn && (d.guardTurn.t += dt) >= BITE_GUARD_LEN) d.guardTurn = null;
+            if (d.guardTurn && (d.guardTurn.t += dt) >= d.guardTurn.len) d.guardTurn = null;
             // celebrating: walk in towards the other survivors
             if (d.meet) {
                 d.meet.t += dt;
@@ -469,8 +494,10 @@ export const dwarfMethods = {
     /**
      * A dwarf without a shield blocks with its weapon: both hands sweep it up from low in
      * front to above the face, hold it there against the jaws, then let it down again.
-     * Against a bite (`bite`) he thrusts it out in front of his face instead, the axes
-     * crossed in an X (see BITE_PARRY_WEAPONS). The pose goes on top of the idle clip.
+     * Against a bite or fire (`cross`) he thrusts it out in front of his face instead, the
+     * axes crossed in an X (see BITE_PARRY_WEAPONS). The pose goes on top of the idle clip.
+     * The Warden guarding against fire (`shield`) lifts his shield before his face and chest
+     * instead (see FIRE_SHIELD_LIFT), on top of his Block.
      */
     parryPose(d, dt) {
         const p = d.parry;
@@ -481,8 +508,17 @@ export const dwarfMethods = {
         }
         const weight = smooth(p.t / 0.12) * (1 - smooth((p.t - p.len + 0.3) / 0.3));
         // against a bite the guard is up within 0.17 s, then shoved out to meet the jaws (BITE_PARRY_MEET)
-        const up = p.bite ? smooth((p.t - 0.02) / 0.15) : smooth((p.t - 0.05) / 0.2);
+        const up = p.cross ? smooth((p.t - 0.02) / 0.15) : smooth((p.t - 0.05) / 0.2);
         const facing = d.root.getWorldQuaternion(new THREE.Quaternion());
+        if (p.shield) {
+            // the whole arm swings up about the shoulder, lifting the shield's hand, and the hand
+            // turns back by as much, so the shield rises upright
+            const reach = d.bones.handslotl.getWorldPosition(new THREE.Vector3()).sub(d.bones.upperarml.getWorldPosition(new THREE.Vector3()));
+            const axis = new THREE.Vector3().crossVectors(reach, new THREE.Vector3(0, 1, 0)).normalize();
+            rotateWorld(d.bones.upperarml, axis, FIRE_SHIELD_LIFT * weight * up);
+            rotateWorld(d.bones.handl, axis, -FIRE_SHIELD_LIFT * weight * up);
+            return;
+        }
         for (const [side, s] of [
             ["l", 1],
             ["r", -1],
@@ -490,14 +526,14 @@ export const dwarfMethods = {
             // the character faces +Z with its left hand on +X; the forearms meet in front
             const upper = new THREE.Vector3(s * 0.3, -0.3 + 0.8 * up, 0.85);
             const fore = new THREE.Vector3(-s * (0.4 + 0.15 * up), -0.2 + 1.05 * up, 0.9 - 0.65 * up);
-            // against a bite the arms sweep from low in front out to the X instead
-            if (p.bite) {
+            // against a bite or fire the arms sweep from low in front out to the X instead
+            if (p.cross) {
                 upper.set(s * 0.3, -0.3, 0.85).normalize().lerp(BITE_PARRY_UPPER(s).normalize(), up);
                 fore.set(-s * 0.4, -0.2, 0.9).normalize().lerp(BITE_PARRY_FORE(s).normalize(), up);
             }
             aimBone(d.bones["upperarm" + side], d.bones["lowerarm" + side], upper.normalize().applyQuaternion(facing), weight);
             aimBone(d.bones["lowerarm" + side], d.bones["wrist" + side], fore.normalize().applyQuaternion(facing), weight);
-            const weapon = p.bite && d.bones["handslot" + side].children.find((o) => BITE_PARRY_WEAPONS[o.name]);
+            const weapon = p.cross && d.bones["handslot" + side].children.find((o) => BITE_PARRY_WEAPONS[o.name]);
             if (!weapon) continue;
             // the hand turns the weapon into the guard as it rises, from the grip through the cross
             // point; turning the hand moves the grip a little, so it aims twice
