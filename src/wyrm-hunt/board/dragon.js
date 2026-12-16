@@ -7,8 +7,8 @@ import { fireReactions } from "./fire.js";
 import { DWARF_IDLE, buildDragon, buildNet, miniBase, mouthTip, DWARF_HEIGHT } from "./models.js";
 import { bakeClip } from "../anim/bake.js";
 import {
-    BITE_CONTACT, BITE_FROM_REAR, BITE_RELEASE, BREATHE_FIRE, BREATHE_FROM_INHALE, BREATHE_SLAM, CLIP_START_AFTER, DRAGON_CLIPS, FALL_HEAD_DOWN, FALL_IMPACT, FALL_TIME, FLY_BEAT,
-    FLY_DOWN, LAND_SETTLED, LAND_SINK, LAND_TOUCHDOWN, ROAR_END, ROAR_SLAM, TAKEOFF_LAUNCH, TAKEOFF_RISE, TAKEOFF_TIME, biteThrash,
+    BITE_CONTACT, BITE_FROM_REAR, BITE_RELEASE, BREATHE_FIRE, BREATHE_FROM_INHALE, BREATHE_STOMPS, CLIP_START_AFTER, DRAGON_CLIPS, FALL_HEAD_DOWN, FALL_IMPACT, FALL_TIME, FLY_BEAT,
+    FLY_DOWN, LAND_SETTLED, LAND_SINK, LAND_TOUCHDOWN, ROAR_END, ROAR_STOMPS, TAKEOFF_LAUNCH, TAKEOFF_RISE, TAKEOFF_TIME, biteThrash,
 } from "../anim/dragon-clips.js";
 import { dragonStates } from "../anim/dragon-states.js";
 
@@ -442,30 +442,33 @@ export const dragonMethods = {
     },
 
     /**
-     * Turns towards the line of fire, slams its wrists down into the ground (dust flies as
-     * they dig in) and charges the fire, with embers at the jaws, holding until the dwarves
-     * have decided whether to block (see resolveFire). The slam is the breathe clip's own
-     * opening; the inhale clip goes on from its pose at BREATHE_FROM_INHALE.
+     * Turns towards the line of fire, stomps its wrists down into the ground one after the
+     * other (dust flies as each digs in) and charges the fire, with embers at the jaws, holding
+     * until the dwarves have decided whether to block (see resolveFire). The stomps are the
+     * breathe clip's own opening; the inhale clip goes on from its pose at BREATHE_FROM_INHALE.
      */
     dragonInhale(dir) {
         const D = this.dragon;
         D.targetYaw = yawTowards(D.figure.position, this.fireTarget(dir));
-        const events = [
-            { at: BREATHE_SLAM, run: () => this.braceDust() },
-            { at: BREATHE_FROM_INHALE, run: () => D.states.send("inhale") },
-        ];
+        const events = [...this.stompDust(BREATHE_STOMPS), { at: BREATHE_FROM_INHALE, run: () => D.states.send("inhale") }];
         D.act = { kind: "inhale", t: 0, embers: BREATHE_FROM_INHALE, dir, events };
         D.states.send("breathe");
     },
 
-    /** Dust puffs where the dragon's wrist claws slam into the ground as it braces (`strength` 0..1). */
-    braceDust(strength = 1) {
-        const B = this.dragon.bones;
-        for (const s of ["L", "R"]) {
-            const at = B["Claw" + s].getWorldPosition(new THREE.Vector3());
-            at.y = Math.max(0.05, at.y - 0.1);
-            this.sparkBurst(at, null, { color: "#9a8466", count: Math.round(14 * strength), speed: 0.7 + 0.5 * strength, size: 0.3, life: 1.0, dust: true });
-        }
+    /** A dust puff where the dragon's wrist claw on `side` ("L" or "R") stomps into the ground as it braces: around the claw, blown out away from the body. */
+    braceDust(side) {
+        const D = this.dragon;
+        const at = D.bones["Claw" + side].getWorldPosition(new THREE.Vector3());
+        at.y -= 0.05;
+        const out = at.clone().sub(D.figure.position).setY(0).normalize().multiplyScalar(0.35);
+        this.sparkBurst(at, out, { color: "#9a8466", count: 22, speed: 1.8, size: 0.45, life: 1.1, dust: true });
+    },
+
+    /** Act events for the dust of the wrists' stomps (`stomps`: { L, R }, seconds into the clip), leaving out those at or before `from`, which have happened already. */
+    stompDust(stomps, from = 0) {
+        return Object.entries(stomps)
+            .filter(([, at]) => at > from)
+            .map(([side, at]) => ({ at, run: () => this.braceDust(side) }));
     },
 
     /**
@@ -483,10 +486,10 @@ export const dragonMethods = {
         // of the neck. A dragon that has charged the fire is braced already and breathes out
         // sooner: the clip starts at BREATHE_FROM_INHALE (see CLIP_START_AFTER), or goes on
         // from its opening if the dwarves answered before the charge began (see dragonInhale).
-        // Otherwise it slams its wrists down first. The act runs on the clip's clock.
+        // Otherwise it stomps its wrists down first. The act runs on the clip's clock.
         const skip = D.act && D.act.kind === "inhale" ? Math.min(D.act.t, BREATHE_FROM_INHALE) : 0;
         const start = BREATHE_FIRE - skip;
-        D.act = { kind: "fire", t: skip, dir, events: skip < BREATHE_SLAM ? [{ at: BREATHE_SLAM, run: () => this.braceDust() }] : [] };
+        D.act = { kind: "fire", t: skip, dir, events: this.stompDust(BREATHE_STOMPS, skip) };
         D.states.send("breathe");
         // where along the burst each dwarf stands, 0 at the dragon and 1 at the burst's end
         const reach = far.clone().sub(D.figure.position).setY(0);
@@ -540,12 +543,12 @@ export const dragonMethods = {
     },
 
     /**
-     * Roars: the roar clip slams the wrists down (dust flies at ROAR_SLAM), throws the head
-     * to the sky and holds the roar. Returns the seconds until the roar dies away and the
-     * dragon begins to stand up again (ROAR_END).
+     * Roars: the roar clip stomps one wrist down, then the other (dust flies under each at
+     * ROAR_STOMPS), throws the head to the sky and holds the roar. Returns the seconds until
+     * the roar dies away and the dragon begins to stand up again (ROAR_END).
      */
     dragonRoar() {
-        this.dragon.act = { kind: "roar", t: 0, events: [{ at: ROAR_SLAM, run: () => this.braceDust() }] };
+        this.dragon.act = { kind: "roar", t: 0, events: this.stompDust(ROAR_STOMPS) };
         this.dragon.states.send("roar");
         return ROAR_END;
     },

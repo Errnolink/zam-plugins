@@ -405,6 +405,32 @@ function braceJolt(t, at, delay = 0, length = 1) {
     return x > 0 ? 2.14 * Math.sin((x / 0.22) * Math.PI) * Math.exp(-x / 0.12) : 0;
 }
 
+/**
+ * The wrists stomping into the brace one after the other, at their times in `stomps`
+ * ({ L, R }: when each claw hits). Each lifts `height` from `lead` seconds before, carrying
+ * forward and out, hangs at the top, and drops faster and faster onto its brace spot (the
+ * last `fall` seconds); the weight leans off it onto the other arm while it is up. Each stomp
+ * sinks the body a step deeper into the brace and lands with its own jolt (`length` scales
+ * it, see braceJolt), harder for the second, which leans the body onto the stomping arm.
+ * Returns lockDown's `steps` and `lock`, the `roll` of the leaning weight, and `dip`: the
+ * jolts as they reach the shoulders, the neck and the head.
+ */
+function braceStomps(t, stomps, { lead, fall, height, length = 1 }) {
+    const first = stomps.L < stomps.R ? "L" : "R";
+    const out = { steps: {}, lock: 0, roll: 0, dip: [0, 0, 0] };
+    for (const [side, s] of SIDES) {
+        const at = stomps[side];
+        const up = keys(t, [[at - lead, 0], [at - fall, 1]]);
+        const drop = braceSlam(t, at - fall, at);
+        out.steps[side] = [0.8 * up + 0.2 * drop, height * up * (1 - drop)];
+        const size = side === first ? 0.8 : 1;
+        out.lock += (side === first ? 0.45 : 0.55) * drop;
+        out.roll += -s * 0.05 * up * (1 - drop) + s * 0.03 * size * braceJolt(t, at, 0, length);
+        [0, 0.03, 0.05].forEach((delay, i) => (out.dip[i] += size * braceJolt(t, at, delay * length, length)));
+    }
+    return out;
+}
+
 /** Steps a braced wrist back to its stance spot, from time `from`: its [plant, raise] for lockDown's `steps`. */
 function braceStepBack(t, from) {
     const k = keys(t, [[from, 0], [from + 0.26, 1]]);
@@ -425,15 +451,16 @@ function braceTremor(t) {
  * the line of fire, jaws parted. `deep` draws it back further for the strike; `thrust` drives
  * the neck straight out along the line with the jaws wide; `recoil` is the blast shoving the
  * shoulders back into the brace; `shiver` is the tremor of strain, [pitch, roll] (see
- * braceTremor); `dip` is the jolt of the slam as it reaches the shoulders, the neck and the
- * head, one after another (see braceJolt).
+ * braceTremor); `dip` is the jolt of the stomps as it reaches the shoulders, the neck and the
+ * head, one after another, and `roll` the weight leaning between the arms (see braceStomps).
  */
-function firePose(rig, { lock = 1, plant = lock, raise = 0, steps, draw = 0, deep = 0, thrust = 0, recoil = 0, breath = 0, shiver = [0, 0], jaw = 0, dip = [0, 0, 0] }) {
+function firePose(rig, { lock = 1, plant = lock, raise = 0, steps, roll = 0, draw = 0, deep = 0, thrust = 0, recoil = 0, breath = 0, shiver = [0, 0], jaw = 0, dip = [0, 0, 0] }) {
     lockDown(rig, {
         lock,
         plant,
         raise,
         steps,
+        roll,
         forward: -0.05 * draw - 0.025 * draw * breath - 0.06 * deep + 0.14 * thrust - 0.035 * recoil,
         lift: 0.02 * draw * breath + 0.02 * deep - 0.02 * recoil - 0.03 * dip[0],
         pitch: 0.04 * draw + 0.05 * deep - 0.06 * thrust + 0.02 * recoil - 0.03 * dip[0],
@@ -444,7 +471,7 @@ function firePose(rig, { lock = 1, plant = lock, raise = 0, steps, draw = 0, dee
         jaw,
         chest: { pitch: 0.08 * draw * breath + 0.06 * deep + 0.005 * shiver[0], roll: 0.006 * shiver[1] },
     });
-    // the tail lifts with the jolt of the slam
+    // the tail lifts with the jolt of the stomps
     rig.tail({ lift: 0.07 * dip[0] });
 }
 
@@ -453,7 +480,7 @@ function firePose(rig, { lock = 1, plant = lock, raise = 0, steps, draw = 0, dee
  * haunches with its head high and aimed down the line of fire, jaws parted on the embers. It
  * draws two slow, heavy breaths a loop (a long swell of the chest, a shorter let-out), its
  * shoulders shivering with strain, and the head stays still on its target. Loops. The board
- * slams the wrists down into the brace with the opening of breathe first and goes on with
+ * stomps the wrists down into the brace with the opening of breathe first and goes on with
  * this from its pose at BREATHE_FROM_INHALE (half a breath in); breathe takes over again.
  */
 export const inhale = {
@@ -468,49 +495,51 @@ export const inhale = {
     },
 };
 
+/** When a breath of fire without an inhale first stomps each wrist into the brace, in seconds into the clip: the left, then the right. The board raises dust under each then. */
+export const BREATHE_STOMPS = { L: 0.18, R: 0.42 };
 /** A breath of fire after an inhale skips the clip's own brace and quick charge (its first BREATHE_FROM_INHALE seconds); the inhale goes on from there. */
-export const BREATHE_FROM_INHALE = 0.34;
+export const BREATHE_FROM_INHALE = 0.6;
 
 /** Where each clip starts when it follows another, by "from>to": a bite after the rear, a breath after the inhale. */
 export const CLIP_START_AFTER = { "rear>bite": BITE_FROM_REAR, "rear>biteBlocked": BITE_FROM_REAR, "inhale>breathe": BREATHE_FROM_INHALE };
 
-/** When a breath of fire without an inhale first slams its wrists into the brace, in seconds into the clip; the board raises dust under them then. */
-export const BREATHE_SLAM = 0.18;
 /** When the flames leave the jaws, in seconds into the breathe clip: the jaws reach full gape as the neck reaches full stretch. The board starts the fire then. */
-export const BREATHE_FIRE = 0.64;
+export const BREATHE_FIRE = BREATHE_FROM_INHALE + 0.3;
 /** Until when the head holds still on the line of fire (the flames last 1.3 s). */
-const BREATHE_HELD = 1.8;
+const BREATHE_HELD = BREATHE_FIRE + 1.16;
 
 /** Where the mouth holds while the fire pours, per rig: where the strike brings it at BREATHE_FIRE. */
 const fireMouths = new WeakMap();
 
 /** One frame of breathe at time t, the mouth held where it breathes from by `pin` (0..1). */
 function breathePose(t, rig, pin) {
-    // without an inhale first: the wrists lift and slam down into the brace, with a quick charge;
-    // the brace has settled by BREATHE_FROM_INHALE, where a breath after an inhale starts
-    const lifted = keys(t, [[0, 0], [0.12, 1]]);
-    const drop = braceSlam(t, 0.12, BREATHE_SLAM);
-    const lock = drop * (1 - keys(t, [[1.95, 0], [2.4, 1]]));
-    const draw = keys(t, [[0, 0], [BREATHE_FROM_INHALE, 1], [0.5, 1], [0.62, 0]]);
+    const B = BREATHE_FROM_INHALE;
+    const F = BREATHE_FIRE;
+    const H = BREATHE_HELD;
+    // without an inhale first: the wrists stomp down into the brace one after the other, then
+    // a quick charge; the brace has settled by BREATHE_FROM_INHALE, where a breath after an
+    // inhale starts
+    const brace = braceStomps(t, BREATHE_STOMPS, { lead: 0.18, fall: 0.08, height: 0.13, length: 0.6 });
+    const release = keys(t, [[H + 0.15, 0], [H + 0.6, 1]]);
+    const draw = keys(t, [[0, 0], [B, 1], [B + 0.16, 1], [B + 0.28, 0]]);
     // the wind-up: a deeper draw, then the strike drives the neck out along the line
-    const deep = keys(t, [[BREATHE_FROM_INHALE, 0], [0.5, 1], [0.62, 0]]);
-    const thrust = keys(t, [[0.49, 0], [BREATHE_FIRE, 1], [BREATHE_HELD, 1], [2.3, 0]]);
+    const deep = keys(t, [[B, 0], [B + 0.16, 1], [B + 0.28, 0]]);
+    const thrust = keys(t, [[B + 0.15, 0], [F, 1], [H, 1], [H + 0.5, 0]]);
     // the blast shoves the shoulders back into the brace, and they shiver with the strain while it pours
-    const recoil = keys(t, [[BREATHE_FIRE, 0], [0.74, 1], [0.92, 0.8], [BREATHE_HELD, 0.6], [2.1, 0]]);
-    const strain = keys(t, [[0.72, 0], [0.87, 1], [1.65, 1], [BREATHE_HELD, 0]]);
+    const recoil = keys(t, [[F, 0], [F + 0.1, 1], [F + 0.28, 0.8], [H, 0.6], [H + 0.3, 0]]);
+    const strain = keys(t, [[F + 0.08, 0], [F + 0.23, 1], [H - 0.15, 1], [H, 0]]);
     firePose(rig, {
-        lock,
-        plant: 0.7 * lifted + 0.3 * drop,
-        raise: 0.1 * lifted * (1 - drop),
-        steps: t < 1.95 ? {} : { L: braceStepBack(t, 1.95), R: braceStepBack(t, 2.07) },
+        lock: brace.lock * (1 - release),
+        steps: t < H + 0.15 ? brace.steps : { L: braceStepBack(t, H + 0.15), R: braceStepBack(t, H + 0.27) },
+        roll: brace.roll,
         draw,
         deep,
         thrust,
         recoil,
-        breath: keys(t, [[BREATHE_SLAM, 0], [BREATHE_FROM_INHALE, 0.5]]),
+        breath: keys(t, [[BREATHE_STOMPS.R, 0], [B, 0.5]]),
         shiver: [strain * braceTremor(t), strain * braceTremor(t + 0.53)],
-        dip: [braceJolt(t, BREATHE_SLAM, 0, 0.6), braceJolt(t, BREATHE_SLAM, 0.025, 0.6), braceJolt(t, BREATHE_SLAM, 0.04, 0.6)],
-        jaw: keys(t, [[0, 0], [BREATHE_FROM_INHALE, 0.38], [0.5, 0.3], [BREATHE_FIRE, 1], [1.75, 1], [2.05, 0]]),
+        dip: brace.dip,
+        jaw: keys(t, [[0, 0], [B, 0.38], [B + 0.16, 0.3], [F, 1], [H - 0.05, 1], [H + 0.25, 0]]),
     });
     if (pin > 0) {
         if (!fireMouths.has(rig)) {
@@ -522,76 +551,78 @@ function breathePose(t, rig, pin) {
         }
         rig.reach(fireMouths.get(rig), pin);
     }
-    rig.tail({ sway: -0.05 * thrust + 0.05 * braceJolt(t, BREATHE_SLAM, 0.06, 0.6) - 0.03 * recoil });
+    rig.tail({ sway: -0.05 * thrust - 0.03 * recoil + 0.05 * (braceJolt(t, BREATHE_STOMPS.L, 0.06, 0.6) - braceJolt(t, BREATHE_STOMPS.R, 0.06, 0.6)) });
 }
 
 /**
- * Breathing fire, straight down the line. Without an inhale first, it lifts its wrists and
- * slams them down into the brace (BREATHE_SLAM, 0.18 s) and draws a quick breath; after an
- * inhale it starts at BREATHE_FROM_INHALE (0.34 s), already braced and charged. It draws back
- * deeper, chest swelling (to 0.5 s), then drives its neck straight out at the target, the
- * jaws reaching full gape at full stretch at BREATHE_FIRE (0.64 s), when the flames start.
- * The head holds dead still on the line while the fire pours (to 1.8 s), the shoulders
- * shoved back into the brace by the blast and shivering under it. Then it closes its jaws,
- * draws its neck in, and steps its wrists back one at a time to stand (2.4 s).
+ * Breathing fire, straight down the line. Without an inhale first, it stomps its left wrist
+ * down into the brace, then its right (BREATHE_STOMPS, 0.18 and 0.42 s), each with its own
+ * jolt, and draws a quick breath; after an inhale it starts at BREATHE_FROM_INHALE (0.6 s),
+ * already braced and charged. It draws back deeper, chest swelling (to 0.76 s), then drives
+ * its neck straight out at the target, the jaws reaching full gape at full stretch at
+ * BREATHE_FIRE (0.9 s), when the flames start. The head holds dead still on the line while
+ * the fire pours (to 2.06 s), the shoulders shoved back into the brace by the blast and
+ * shivering under it. Then it closes its jaws, draws its neck in, and steps its wrists back
+ * one at a time to stand (2.66 s).
  */
 export const breathe = {
     name: "breathe",
-    duration: 2.4,
+    duration: BREATHE_HELD + 0.6,
     loop: false,
     pose(t, rig) {
-        breathePose(t, rig, keys(t, [[0.58, 0], [BREATHE_FIRE, 1], [BREATHE_HELD, 1], [2.0, 0]]));
+        breathePose(t, rig, keys(t, [[BREATHE_FIRE - 0.06, 0], [BREATHE_FIRE, 1], [BREATHE_HELD, 1], [BREATHE_HELD + 0.2, 0]]));
     },
 };
 
-/** When the roar's wrists slam into the ground, in seconds into the clip; the board raises dust under them then. */
-export const ROAR_SLAM = 0.42;
+/** When each of the roar's wrists stomps into the ground, in seconds into the clip: the left, then the right. The board raises dust under each then. */
+export const ROAR_STOMPS = { L: 0.4, R: 0.7 };
 /** When the roar dies away and the dragon begins to stand up again, in seconds into the clip. */
-export const ROAR_END = 1.8;
+export const ROAR_END = 2.05;
 
 /**
- * A roar. It rises a little, lifting both wrists and carrying them forward and out (to
- * 0.3 s), hangs there, then slams them down wide and dug in (ROAR_SLAM), the chest dropping
- * low between them; the jolt runs on up the neck to the head and out along the tail. Locked
- * down, it drives its neck straight up and throws its head back to the sky with the jaws wide
- * (by 0.8 s), and holds the roar until ROAR_END: chest pushing forward, only a tremor in its
- * throat. Then it shuts its jaws, lowers its head, and steps its wrists back one at a time to
- * stand (2.4 s).
+ * A roar. It leans its weight off its left wrist, lifts it high and stomps it down wide and
+ * dug in (0.4 s); then the right, as the weight comes onto the left (0.7 s, ROAR_STOMPS). Each
+ * stomp drops the chest a step lower between the arms, and its jolt runs on up the neck to the
+ * head and out along the tail. Locked down, it drives its neck straight up and throws its head
+ * back to the sky with the jaws wide (by 1.05 s), and holds the roar until ROAR_END: chest
+ * pushing forward, only a tremor in its throat. Then it shuts its jaws, lowers its head, and
+ * steps its wrists back one at a time to stand (2.65 s).
  */
 export const roar = {
     name: "roar",
-    duration: 2.4,
+    duration: ROAR_END + 0.6,
     loop: false,
     pose(t, rig) {
-        // the wind-up, then the drop: wrists and chest fall faster and faster until the claws hit
-        const windup = keys(t, [[0.02, 0], [0.3, 1]]) * (1 - braceSlam(t, 0.3, ROAR_SLAM));
-        const drop = braceSlam(t, 0.3, ROAR_SLAM);
-        const lock = drop * (1 - keys(t, [[1.95, 0], [2.38, 1]]));
-        // the head goes up as the jolt has passed, overshooting a little, and comes down heavily
-        const up = keys(t, [[0.46, 0], [0.74, 1.05], [0.88, 1], [ROAR_END, 1], [2.22, -0.04], [2.4, 0]]);
-        const push = keys(t, [[0.8, 0], [1.6, 1], [ROAR_END, 1], [2.1, 0]]);
-        const tremble = keys(t, [[0.8, 0], [0.95, 1], [1.7, 1], [ROAR_END + 0.05, 0]]);
+        const E = ROAR_END;
+        const brace = braceStomps(t, ROAR_STOMPS, { lead: 0.3, fall: 0.12, height: 0.17 });
+        // it rises a little as the first wrist comes up, and sinks back with each stomp
+        const windup = keys(t, [[0.05, 0], [0.28, 1]]) * (1 - brace.lock);
+        const lock = brace.lock * (1 - keys(t, [[E + 0.15, 0], [E + 0.58, 1]]));
+        // the head goes up once the second jolt has passed, overshooting a little, and comes down heavily
+        const up = keys(t, [[0.74, 0], [1.02, 1.05], [1.15, 1], [E, 1], [E + 0.42, -0.04], [E + 0.6, 0]]);
+        const push = keys(t, [[1.1, 0], [1.9, 1], [E, 1], [E + 0.3, 0]]);
+        const tremble = keys(t, [[1.1, 0], [1.25, 1], [E - 0.1, 1], [E + 0.05, 0]]);
         const shiver = tremble * braceTremor(t * 1.7);
         lockDown(rig, {
             lock,
-            plant: 0.8 * keys(t, [[0.02, 0], [0.3, 1]]) + 0.2 * drop,
-            raise: 0.16 * windup,
-            steps: t < 1.95 ? {} : { L: braceStepBack(t, 1.95), R: braceStepBack(t, 2.08) },
+            steps: t < E + 0.15 ? brace.steps : { L: braceStepBack(t, E + 0.15), R: braceStepBack(t, E + 0.28) },
+            roll: brace.roll,
             forward: -0.03 * windup + 0.04 * push,
-            lift: 0.05 * windup - 0.05 * braceJolt(t, ROAR_SLAM),
-            pitch: 0.1 * windup - 0.05 * braceJolt(t, ROAR_SLAM) + 0.05 * up,
+            lift: 0.05 * windup - 0.05 * brace.dip[0],
+            pitch: 0.1 * windup - 0.05 * brace.dip[0] + 0.05 * up,
             breath: 0.8 * windup + 0.8 * up,
-            neck: [0, 0.12 * up - 0.06 * braceJolt(t, ROAR_SLAM, 0.04), 0],
+            neck: [0, 0.12 * up - 0.06 * brace.dip[1], 0],
             rise: 0.15 * up,
-            // the chin tucks in the wind-up and dips with the jolt, then the head is thrown back to the sky
-            head: { pitch: -0.14 * windup - 0.12 * braceJolt(t, ROAR_SLAM, 0.07) + 1.15 * up },
-            jaw: keys(t, [[0, 0], [0.3, -0.1], [0.5, 0], [0.78, 1.15], [ROAR_END, 1.1], [2.1, 0]]),
+            // the chin tucks in the wind-up and dips with each jolt, then the head is thrown back to the sky
+            head: { pitch: -0.14 * windup - 0.12 * brace.dip[2] + 1.15 * up },
+            jaw: keys(t, [[0, 0], [0.3, -0.1], [0.75, 0], [1.04, 1.15], [E, 1.1], [E + 0.3, 0]]),
             chest: { pitch: 0.06 * push + 0.006 * shiver, roll: 0.004 * tremble * braceTremor(t * 1.7 + 0.4) },
             throat: 0.012 * tremble * braceTremor(t * 2.3 + 0.9),
         });
         // the roar rattles in the jaws
         rig.jaw(0.03 * tremble * braceTremor(t * 2.9 + 0.2));
-        rig.tail({ lift: 0.05 * windup, sway: 0.08 * braceJolt(t, ROAR_SLAM, 0.12) });
+        // the tail lashes with each stomp, towards the stomping side
+        rig.tail({ lift: 0.05 * windup, sway: 0.08 * (braceJolt(t, ROAR_STOMPS.L, 0.12) - braceJolt(t, ROAR_STOMPS.R, 0.12)) });
     },
 };
 
