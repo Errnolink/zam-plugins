@@ -232,6 +232,8 @@ function isVideoValue(value) {
 
 // src/profile-decorations/store.ts
 var OTHERS_TTL_MS = 10 * 60 * 1e3;
+/** Longest side of a hover-to-animate still; avatars show at most 160 px x 2. */
+var POSTER_MAX_PX = 416;
 function unsafeClientOf(zam) {
   try {
     const client = zam.unsafe.getClient();
@@ -282,6 +284,8 @@ var DecorationStore = class {
   baseUrl = null;
   /** Host image state per mxc, see imageUrl(). */
   images = /* @__PURE__ */ new Map();
+  /** Still first frames per full image URL, see posterUrl(). */
+  posters = /* @__PURE__ */ new Map();
   listeners = /* @__PURE__ */ new Set();
   /** The account `own` and the caches below were loaded for. */
   loadedSelf = void 0;
@@ -299,13 +303,15 @@ var DecorationStore = class {
     }
     if (this.loadedSelf === void 0) {
       this.loadedSelf = self;
-      return;
+      return false;
     }
-    if (this.loadedSelf === self) return;
+    if (this.loadedSelf === self) return false;
     this.loadedSelf = self;
     this.reset();
     this.loadOwn();
     this.republishOwn();
+    this.emit();
+    return true;
   }
   /** Reload the account's own decorations; notifies when they changed. */
   loadOwn() {
@@ -480,6 +486,10 @@ var DecorationStore = class {
     this.publishedSig = null;
     this.baseUrl = null;
     this.images.clear();
+    for (const poster of this.posters.values()) {
+      if (poster.url) URL.revokeObjectURL(poster.url);
+    }
+    this.posters.clear();
   }
   /**
    * HTTP URL for an mxc, for `<img>`/`<video src>`. Avatar decorations and
@@ -537,6 +547,41 @@ var DecorationStore = class {
     }
     if (entry.url) return entry.url;
     return entry.failed && !svg ? this.httpUrl(mxc) : null;
+  }
+  /**
+   * A still of the image's first frame (a PNG blob: URL), for decorations
+   * that only animate on hover. Null while it is being made (the store
+   * notifies when it is ready); the full image URL when no still can be made
+   * (e.g. a cross-origin URL that taints the canvas), so it still shows.
+   */
+  posterUrl(mxc, mime) {
+    const full = this.imageUrl(mxc, mime);
+    if (!full) return null;
+    let poster = this.posters.get(full);
+    if (poster) return poster.url ?? (poster.failed ? full : null);
+    poster = { url: null, failed: false };
+    this.posters.set(full, poster);
+    const img = new Image();
+    img.decoding = "async";
+    img.src = full;
+    const done = (url) => {
+      if (this.posters.get(full) !== poster) {
+        if (url) URL.revokeObjectURL(url);
+        return;
+      }
+      if (url) poster.url = url;
+      else poster.failed = true;
+      this.emit();
+    };
+    img.decode().then(() => {
+      const scale = Math.min(1, POSTER_MAX_PX / Math.max(img.naturalWidth, img.naturalHeight, 1));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    }).then((blob) => done(blob ? URL.createObjectURL(blob) : null), () => done(null));
+    return null;
   }
   /**
    * URL for a preview tile. A JPEG XL is shown in full, since the server
@@ -1085,6 +1130,24 @@ function footerPanelOf(box) {
 function decorationScale(value) {
   return value?.scalePct ? value.scalePct / 100 : AVATAR_DECOR_SCALE;
 }
+function measureAvatarOverlay(box, anchor, scale = AVATAR_DECOR_SCALE) {
+  const boxRect = box.getBoundingClientRect();
+  const anchorRect = anchor.getBoundingClientRect();
+  const anchorStyle = window.getComputedStyle(anchor);
+  const borderLeft = Number.parseFloat(anchorStyle.borderLeftWidth) || 0;
+  const borderTop = Number.parseFloat(anchorStyle.borderTopWidth) || 0;
+  const x = boxRect.left - anchorRect.left - borderLeft;
+  const y = boxRect.top - anchorRect.top - borderTop;
+  const width = boxRect.width * scale;
+  const height = boxRect.height * scale;
+  return { left: `${x - (width - boxRect.width) / 2}px`, top: `${y - (height - boxRect.height) / 2}px`, width: `${width}px`, height: `${height}px` };
+}
+function applyAvatarOverlay(overlay, pos) {
+  // Unchanged values are skipped so a repaint doesn't dirty the style.
+  for (const prop of ["left", "top", "width", "height"]) {
+    if (overlay.style[prop] !== pos[prop]) overlay.style[prop] = pos[prop];
+  }
+}
 function placeAvatarOverlay(overlay, box, anchor, scale = AVATAR_DECOR_SCALE) {
   const boxRect = box.getBoundingClientRect();
   const anchorRect = anchor.getBoundingClientRect();
@@ -1109,15 +1172,39 @@ function installOverlays(zam, store) {
   const dmRows = /* @__PURE__ */ new Map();
   const footerAvatars = /* @__PURE__ */ new Map();
   const armedDims = /* @__PURE__ */ new Map();
+  // Element -> applied inline styles, keyed by the property names. Applying
+  // the same values again is a no-op: repaints used to stack a new style
+  // handle (here and in Zam) on every row on every repaint.
   const inlineStyles = /* @__PURE__ */ new Map();
   const trackStyle = (el, props) => {
-    let list = inlineStyles.get(el);
-    if (!list) {
-      list = [];
-      inlineStyles.set(el, list);
+    let applied = inlineStyles.get(el);
+    if (!applied) {
+      applied = /* @__PURE__ */ new Map();
+      inlineStyles.set(el, applied);
+    }
+    const key = Object.keys(props).sort().join(",");
+    const sig = JSON.stringify(props);
+    const prev = applied.get(key);
+    if (prev && prev.sig === sig) return;
+    if (prev) {
+      try {
+        prev.handle.dispose();
+      } catch {
+      }
     }
     try {
-      list.push(zam.dom.style(el, props));
+      applied.set(key, { sig, handle: zam.dom.style(el, props) });
+    } catch {
+      applied.delete(key);
+    }
+  };
+  /** Positions with "relative" once, without a style read on every repaint. */
+  const positioned = /* @__PURE__ */ new WeakSet();
+  const ensurePositioned = (el) => {
+    if (positioned.has(el)) return;
+    positioned.add(el);
+    try {
+      if (window.getComputedStyle(el).position === "static") trackStyle(el, { position: "relative" });
     } catch {
     }
   };
@@ -1130,15 +1217,48 @@ function installOverlays(zam, store) {
     for (const kid of kids) clearStyles(kid);
   };
   const clearStyles = (el) => {
+    disarmVideoHover(el);
     unliftRowChildren(el);
-    const list = inlineStyles.get(el);
-    if (!list) return;
+    positioned.delete(el);
+    const applied = inlineStyles.get(el);
+    if (!applied) return;
     inlineStyles.delete(el);
-    for (const style of list) {
+    for (const { handle } of [...applied.values()].reverse()) {
       try {
-        style.dispose();
+        handle.dispose();
       } catch {
       }
+    }
+  };
+  // Avatar overlays are measured in one batch: all reads, then all writes.
+  // Measuring each avatar right after positioning the previous one forced a
+  // full layout per decorated avatar on every repaint.
+  const placements = /* @__PURE__ */ new Map();
+  let placeFrame = null;
+  const flushPlacements = () => {
+    if (placeFrame !== null) {
+      window.cancelAnimationFrame(placeFrame);
+      placeFrame = null;
+    }
+    const jobs = [...placements.values()];
+    placements.clear();
+    const measured = [];
+    for (const job of jobs) {
+      if (!job.overlay.isConnected) continue;
+      try {
+        measured.push([job, measureAvatarOverlay(job.box, job.anchor, job.scale)]);
+      } catch {
+      }
+    }
+    for (const [job, pos] of measured) applyAvatarOverlay(job.overlay, pos);
+  };
+  const queuePlacement = (overlay, box, anchor, scale) => {
+    placements.set(overlay, { overlay, box, anchor, scale });
+    if (placeFrame === null && !disposed) {
+      placeFrame = window.requestAnimationFrame(() => {
+        placeFrame = null;
+        flushPlacements();
+      });
     }
   };
   const schedule = () => {
@@ -1152,6 +1272,61 @@ function installOverlays(zam, store) {
       }
     });
   };
+  function hoverTargetOf(img, anchor) {
+    try {
+      return footerAvatars.get(img) ?? img.closest("[data-user-id],[data-room-id]") ?? img.closest("[data-sender]") ?? anchor;
+    } catch {
+      return anchor;
+    }
+  }
+  // Target element -> its listeners. One pair per row or message, looking up
+  // the overlays inside it when the pointer arrives, so removing an overlay
+  // needs no cleanup; pairs on detached elements are dropped each repaint
+  // and all of them on unload.
+  const avatarHover = /* @__PURE__ */ new Map();
+  function swapAvatarOverlays(target, animate) {
+    let overlays = [];
+    try {
+      overlays = target.querySelectorAll("[data-pd-avatar]");
+    } catch {
+      return;
+    }
+    for (const overlay of overlays) {
+      const next = animate ? overlay.dataset.pdAnim : overlay.dataset.pdPoster;
+      if (next && overlay.getAttribute("src") !== next) overlay.src = next;
+    }
+  }
+  /** Arms hover on `target` once; returns whether it is hovered now. */
+  function hoverArmedAvatar(target) {
+    let entry = avatarHover.get(target);
+    if (!entry) {
+      entry = { hovered: false };
+      entry.enter = () => {
+        entry.hovered = true;
+        swapAvatarOverlays(target, true);
+      };
+      entry.leave = () => {
+        entry.hovered = false;
+        swapAvatarOverlays(target, false);
+      };
+      target.addEventListener("mouseenter", entry.enter);
+      target.addEventListener("mouseleave", entry.leave);
+      avatarHover.set(target, entry);
+      try {
+        entry.hovered = target.matches(":hover");
+      } catch {
+      }
+    }
+    return entry.hovered;
+  }
+  function pruneAvatarHover(all = false) {
+    for (const [target, entry] of avatarHover) {
+      if (!all && target.isConnected) continue;
+      target.removeEventListener("mouseenter", entry.enter);
+      target.removeEventListener("mouseleave", entry.leave);
+      avatarHover.delete(target);
+    }
+  }
   function paintAvatar(img, trackedUserId) {
     const box = avatarBoxOf(img);
     if (box && isTimelineAvatar(img) && !isRowAuthorAvatar(img, box)) {
@@ -1162,17 +1337,18 @@ function installOverlays(zam, store) {
     const existing = anchor?.querySelector(":scope > [data-pd-avatar]");
     const userId = rowUserId(img) ?? trackedUserId;
     const decorations = box && anchor ? store.getCached(userId) : null;
-    const url = decorations?.avatarDecoration ? store.imageUrl(decorations.avatarDecoration.mxc, decorations.avatarDecoration.mime) : null;
-    if (!box || !anchor || !url) {
+    const deco = decorations?.avatarDecoration;
+    const url = deco ? store.imageUrl(deco.mxc, deco.mime) : null;
+    // Like Discord, a decoration outside the profile card rests on its first
+    // frame and animates only while its row or message is hovered.
+    const hoverEl = anchor ? hoverTargetOf(img, anchor) : null;
+    const hovered = hoverEl && url ? hoverArmedAvatar(hoverEl) : false;
+    const poster = deco && url && !hovered ? store.posterUrl(deco.mxc, deco.mime) : url;
+    if (!box || !anchor || !url || !poster) {
       if (existing) existing.remove();
       return;
     }
-    try {
-      if (window.getComputedStyle(anchor).position === "static") {
-        trackStyle(anchor, { position: "relative" });
-      }
-    } catch {
-    }
+    ensurePositioned(anchor);
     let overlay;
     if (existing instanceof HTMLImageElement) {
       overlay = existing;
@@ -1187,15 +1363,15 @@ function installOverlays(zam, store) {
       // and later siblings (presence dot, buttons) still paint over it.
       box.after(overlay);
     }
-    if (overlay.getAttribute("src") !== url) overlay.src = url;
+    overlay.dataset.pdAnim = url;
+    overlay.dataset.pdPoster = poster;
+    const shown = hovered ? url : poster;
+    if (overlay.getAttribute("src") !== shown) overlay.src = shown;
     try {
-      overlay.dataset.pdSrc = url;
+      overlay.dataset.pdSrc = shown;
     } catch {
     }
-    try {
-      placeAvatarOverlay(overlay, box, anchor, decorationScale(decorations.avatarDecoration));
-    } catch {
-    }
+    queuePlacement(overlay, box, anchor, decorationScale(decorations.avatarDecoration));
   }
   function nameplateUrl(decorations) {
     const plate = decorations?.nameplate;
@@ -1207,6 +1383,39 @@ function installOverlays(zam, store) {
   // plain text). Positioned elements paint in DOM order and the video is
   // first, so making those siblings positioned too puts them back on top.
   // Reverted with the row (clearStyles / unliftRowChildren).
+  // Video nameplates (often WebM with alpha, which no GPU decoder handles)
+  // were decoded in software for every row at once, all the time. They now
+  // rest on their first frame and play only while that row is hovered.
+  const hoverArmed = /* @__PURE__ */ new Map();
+  function armVideoHover(row, video) {
+    hoverArmed.get(row)?.();
+    const play = () => {
+      if (document.hidden) return;
+      void video.play().catch(() => {
+      });
+    };
+    const pause = () => {
+      try {
+        video.pause();
+      } catch {
+      }
+    };
+    row.addEventListener("mouseenter", play);
+    row.addEventListener("mouseleave", pause);
+    hoverArmed.set(row, () => {
+      row.removeEventListener("mouseenter", play);
+      row.removeEventListener("mouseleave", pause);
+      pause();
+      hoverArmed.delete(row);
+    });
+    try {
+      if (row.matches(":hover")) play();
+    } catch {
+    }
+  }
+  function disarmVideoHover(row) {
+    hoverArmed.get(row)?.();
+  }
   function liftRowChildren(row, video) {
     let kids = liftedChildren.get(row);
     if (!kids) {
@@ -1214,7 +1423,8 @@ function installOverlays(zam, store) {
       liftedChildren.set(row, kids);
     }
     for (const child of row.children) {
-      if (child === video || kids.has(child)) continue;
+      if (child === video || kids.has(child) || positioned.has(child)) continue;
+      positioned.add(child);
       let position = "";
       try {
         position = window.getComputedStyle(child).position;
@@ -1234,13 +1444,18 @@ function installOverlays(zam, store) {
     );
     if (!image && !(video && isVideoValue(video))) {
       clearStyles(row);
-      if (existing) existing.remove();
+      if (existing) {
+        existing.remove();
+        disarmVideoHover(row);
+      }
       return;
     }
-    const position = window.getComputedStyle(row).position;
-    if (position === "static") trackStyle(row, { position: "relative" });
+    ensurePositioned(row);
     if (image) {
-      if (existing) existing.remove();
+      if (existing) {
+        existing.remove();
+        disarmVideoHover(row);
+      }
       unliftRowChildren(row);
       trackStyle(row, {
         "background-image": `url("${cssString(image)}")`,
@@ -1255,7 +1470,10 @@ function installOverlays(zam, store) {
     if (video && isVideoValue(video)) {
       const url = store.httpUrl(video.mxc);
       if (!url) {
-        if (existing) existing.remove();
+        if (existing) {
+        existing.remove();
+        disarmVideoHover(row);
+      }
         unliftRowChildren(row);
         return;
       }
@@ -1264,7 +1482,10 @@ function installOverlays(zam, store) {
         liftRowChildren(row, existing);
         return;
       }
-      if (existing) existing.remove();
+      if (existing) {
+        existing.remove();
+        disarmVideoHover(row);
+      }
       const node = document.createElement("video");
       node.setAttribute("data-pd-nameplate-video", "yes");
       node.className = "zam-pd-nameplate-video";
@@ -1272,10 +1493,10 @@ function installOverlays(zam, store) {
       node.muted = true;
       node.loop = true;
       node.playsInline = true;
-      void node.play().catch(() => {
-      });
+      node.preload = "auto";
       row.prepend(node);
       liftRowChildren(row, node);
+      armVideoHover(row, node);
     }
   }
   function dmPeerOf(roomId) {
@@ -1436,6 +1657,8 @@ function installOverlays(zam, store) {
       } catch {
       }
     }
+    flushPlacements();
+    pruneAvatarHover();
   }
   disposables.push(
     zam.dom.observe(AVATAR_SELECTOR, {
@@ -1531,10 +1754,12 @@ function installOverlays(zam, store) {
     }
   });
   disposables.push(
+    // A sync used to repaint every tracked row and avatar, several times a
+    // second on a busy account. The store notifies (and so schedules a
+    // repaint) when something the overlays draw actually changed.
     zam.events.on("sync", () => {
       store.syncAccount();
       store.loadOwn();
-      schedule();
     }),
     zam.events.on("room-enter", schedule)
   );
@@ -1555,6 +1780,12 @@ function installOverlays(zam, store) {
       window.cancelAnimationFrame(frame);
       frame = null;
     }
+    if (placeFrame !== null) {
+      window.cancelAnimationFrame(placeFrame);
+      placeFrame = null;
+    }
+    placements.clear();
+    pruneAvatarHover(true);
     for (const disposable of disposables) {
       try {
         disposable.dispose();

@@ -16,6 +16,10 @@ the plugin renders them on your avatar, profile card, and rows.
 Every profile card also gets a **Profile decorations** dropdown (like the
 sessions field) previewing that user's equipped flair.
 
+Outside the profile card, animated avatar decorations and video nameplates
+rest on their first frame and play only while you hover that row or message.
+On the profile card they always play.
+
 ## Uploading
 
 Open **Settings → Account** and find **Profile decorations** next to your
