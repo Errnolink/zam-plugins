@@ -6,8 +6,10 @@ import { draw, resize } from "./board-view.js";
 import { syncTurn } from "./turn.js";
 import { storeSet } from "./dom.js";
 import { cancelEnding, scheduleEnding } from "./ending.js";
+import { ZamGames } from "../zam-games.js";
 import { joinGame } from "./moves.js";
 import { isDone, resolveGame, seatOf } from "./room.js";
+import { readWholeGame } from "./sync.js";
 import { games, me, ui, view } from "./state.js";
 
 export function curGame() {
@@ -38,6 +40,8 @@ export function openGame(gid) {
     refresh();
     // the game screen is in the page now: let the board fit the space it leaves
     requestAnimationFrame(resize);
+    // a v2 game may have events the room's first reads did not bring: read the whole game
+    if (ZamGames.isV2Id(g.gid) && !g.local) readWholeGame(g.gid);
 }
 export function closeGame() {
     Sfx.cancel();

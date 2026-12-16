@@ -1,11 +1,13 @@
 // Theme and loading the room's history.
 import { ZamWidget } from "../widget-api.js";
+import { ZamGames } from "../zam-games.js";
 import { draw } from "./board-view.js";
 import { markGamesRead, refreshView, showLobbyNote } from "../view/store.js";
 import { revealDue } from "./moves.js";
 import { ingestRedaction } from "./redact.js";
 import { ingest } from "./room.js";
-import { EVENT_TYPE, ui } from "./state.js";
+import { refresh } from "./screens.js";
+import { ui, view } from "./state.js";
 
 export function applyTheme(name) {
     document.documentElement.setAttribute(
@@ -18,65 +20,78 @@ export function applyTheme(name) {
 const byTs = (a, b) =>
     (Number(a.origin_server_ts) || 0) - (Number(b.origin_server_ts) || 0);
 
-export async function loadRoom() {
-    let fullRead = false;
-    // A quick read of the newest few events runs alongside the full read below and
-    // fills the lobby at once; the full read then adds the older games. From the quick
-    // read only games that start inside it are taken: an older game's later events
-    // alone would build it from the middle.
-    ZamWidget.readEvents(EVENT_TYPE, 100)
+// a v2 game being read on its own, by game id
+const wholeReads = new Map();
+
+/**
+ * Reads one v2 game on its own (its events can sit far apart in the room's history) and
+ * takes it in. The loading bar shows over the game screen while it is open, else the lobby.
+ */
+export function readWholeGame(gid) {
+    if (!ZamGames.isV2Id(gid)) return Promise.resolve();
+    const running = wholeReads.get(gid);
+    if (running) return running;
+    const el = view.gid ? ui.gameEl : ui.lobbyEl;
+    const bar = el ? ZamGames.loadingBar(el) : null;
+    if (bar) bar.set("Loading game...");
+    const done = ZamGames.readGame(gid)
         .then((events) => {
-            if (fullRead) return;
-            const whole = new Set();
-            for (const ev of events) {
-                const c = ev && ev.content;
-                if (c && c.kind === "new" && typeof c.game === "string")
-                    whole.add(c.game);
-            }
-            if (whole.size === 0) return;
-            events
-                .filter((ev) => whole.has(ev.content && ev.content.game))
-                .sort(byTs)
-                .forEach((ev) => ingest(ev, false));
-            refreshView();
+            events.forEach((ev) => ingest(ev, false));
         })
         .catch(() => {
-            /* the full read reports failures */
-        });
-    // The games read is what the lobby waits for. The redactions are read at the same
-    // time and applied after the games, so a deleted game never stays listed.
-    const gamesRead = ZamWidget.readEvents(EVENT_TYPE, 600)
-        .then((events) => {
-            fullRead = true;
-            events
-                .slice()
-                .sort(
-                    (a, b) =>
-                        (Number(a.origin_server_ts) || 0) -
-                        (Number(b.origin_server_ts) || 0),
-                )
-                .forEach((ev) => ingest(ev, false));
+            /* the game stays as far as it was read */
         })
-        .catch(() =>
-            showLobbyNote("Could not load the games in this room.", true),
-        )
         .then(() => {
-            // The host answers once its search of the room is over, so only now may an empty list say there are no games.
-            markGamesRead();
+            wholeReads.delete(gid);
+            if (bar) bar.set(null);
+            if (view.gid === gid) refresh();
             refreshView();
         });
+    wholeReads.set(gid, done);
+    return done;
+}
+
+/**
+ * Loads the room's games: the newest events, the games those start, then the history.
+ * The lobby waits for the games to be in; the redactions are applied after them.
+ */
+export async function loadRoom() {
+    const bar = ui.lobbyEl ? ZamGames.loadingBar(ui.lobbyEl) : null;
+    const failed = new Set();
+    // the redactions are read at the same time and applied after the games
     const redsRead = ZamWidget.readEvents("m.room.redaction", 400).catch(
         () => [],
     );
-    await gamesRead;
+    try {
+        await ZamGames.loadRoom({
+            quickLimit: 100,
+            fullLimit: 600,
+            onEvents(events) {
+                events.forEach((ev) => ingest(ev, false));
+                refreshView();
+            },
+            onPhase(name) {
+                if (name.indexOf("error:") === 0) {
+                    failed.add(name.slice(6));
+                    return;
+                }
+                if (!bar) return;
+                if (name === "quick" || name === "games") bar.set("Loading games...");
+                else if (name === "history") bar.set("Loading older games...");
+                else if (name === "done") bar.set(null);
+            },
+        });
+    } catch (_) {
+        failed.add("quick");
+        failed.add("history");
+    }
+    // the host answers once its search of the room is over, so only now may an empty list say there are no games
+    if (failed.has("quick") && failed.has("history"))
+        showLobbyNote("Could not load the games in this room.", true);
+    markGamesRead();
+    refreshView();
     const reds = await redsRead;
-    reds.slice()
-        .sort(
-            (a, b) =>
-                (Number(a.origin_server_ts) || 0) -
-                (Number(b.origin_server_ts) || 0),
-        )
-        .forEach(ingestRedaction);
+    reds.slice().sort(byTs).forEach(ingestRedaction);
     revealDue();
     refreshView();
 }

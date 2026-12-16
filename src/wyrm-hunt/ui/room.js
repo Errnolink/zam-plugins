@@ -10,6 +10,7 @@ import {
     initialState,
     applyAct,
 } from "../rules.js";
+import { ZamGames } from "../zam-games.js";
 import { nameOf } from "./members.js";
 import {
     deleted,
@@ -120,15 +121,23 @@ let reloadTimer = 0;
 export function ingest(ev, live) {
     if (!ev || ev.type !== EVENT_TYPE) return null;
     const c = ev.content || {};
-    if (c.v !== 1 || typeof c.game !== "string") return null;
-    const id = ev.event_id || c.game + ":" + c.kind + ":" + c.n;
+    if (c.v !== 1) return null;
+    // every event with an id feeds the game's heads (v2 DAG), v1 and v2 alike
+    if (typeof ev.event_id === "string") ZamGames.note(ev);
+    // the game's id: the genesis event's own id for v2, content.game for v1 and v2 later events
+    const gid = ZamGames.gameIdOf(ev);
+    if (!gid) return null;
+    const id = ev.event_id || gid + ":" + c.kind + ":" + c.n;
     if (seenEvents.has(id)) return null;
+    // An event of a game not loaded yet stays unseen: the read that brings the game in
+    // (readGame or a history read) takes it in then.
+    if (c.kind !== "new" && !games.has(gid) && !deleted.has(gid)) return null;
     seenEvents.add(id);
-    recordEvent(c.game, ev.event_id, ev.sender, c.kind);
-    if (deleted.has(c.game)) return null;
+    recordEvent(gid, ev.event_id, ev.sender, c.kind);
+    if (deleted.has(gid)) return null;
     const sender = ev.sender;
     const ts = Number(ev.origin_server_ts) || Date.now();
-    let g = games.get(c.game);
+    let g = games.get(gid);
 
     if (c.kind === "new") {
         if (
@@ -139,7 +148,7 @@ export function ingest(ev, live) {
         )
             return null;
         g = {
-            gid: c.game,
+            gid,
             creator: sender,
             players: [null, null],
             seedHash: c.seed_hash,
@@ -160,7 +169,7 @@ export function ingest(ev, live) {
         g.players[c.side] = sender;
         if (typeof c.opponent === "string" && c.opponent !== sender)
             g.players[1 - c.side] = c.opponent;
-        games.set(c.game, g);
+        games.set(gid, g);
         if (g.rematchOf) mergeRematches(g.rematchOf);
         return g;
     }

@@ -1,5 +1,6 @@
 // Deleting a game: redacting its events and reacting to redactions.
 import { ZamWidget } from "../widget-api.js";
+import { ZamGames } from "../zam-games.js";
 import { storeGet, storeSet } from "./dom.js";
 import { addMention } from "./host.js";
 import { refreshView, showLobbyNote } from "../view/store.js";
@@ -18,7 +19,8 @@ import {
     view,
 } from "./state.js";
 
-const DELETE_RE = /^Deleted Wyrm Hunt game ([0-9a-f]{8,32})$/;
+// the game's id: a v2 genesis event id ("$...") or a v1 random id
+const DELETE_RE = /^Deleted Wyrm Hunt game (\$[A-Za-z0-9_\-+\/=.:]{4,255}|[0-9a-f]{8,32})$/;
 function deleteReason(gid) {
     return "Deleted Wyrm Hunt game " + gid;
 }
@@ -43,7 +45,7 @@ export async function redactMine(gid, ensureOne) {
     const card = storeGet(cardKey(gid));
     if (card) ids.push(card);
     if (!ids.length && ensureOne) {
-        const content = addMention({ v: 1, kind: "delete", game: gid }, null);
+        const content = ZamGames.link(gid, addMention({ v: 1, kind: "delete" }, null));
         const r = await sendGameEvent(content);
         if (r && r.event_id) {
             seenEvents.add(r.event_id);

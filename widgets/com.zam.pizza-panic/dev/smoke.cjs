@@ -101,7 +101,7 @@ sandbox.document = {
         setAttribute() {},
     },
     querySelectorAll: () => [],
-    head: { prepend() {} },
+    head: { prepend() {}, appendChild() {} },
     addEventListener() {},
 };
 sandbox.location = { search: "?userId=@a:x&roomId=!r:x&parentUrl=" };

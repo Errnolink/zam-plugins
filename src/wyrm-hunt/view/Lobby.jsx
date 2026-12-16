@@ -1,8 +1,9 @@
-// The lobby: pick a side, start a practice or room game, and the room's games in three lists.
-import { createSignal, For, Show } from "solid-js";
+// The lobby: pick a side, start a practice or room game, and the room's games in four lists, with the leaderboard.
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { ZamGames } from "../zam-games.js";
 import { sound } from "../audio.js";
 import { startPractice, startRoomGame } from "../ui/actions.js";
-import { nameOf } from "../ui/members.js";
+import { avatarOf, nameOf } from "../ui/members.js";
 import { gameStatus, isDone, seatOf } from "../ui/room.js";
 import { openGame } from "../ui/screens.js";
 import { games, me, ui } from "../ui/state.js";
@@ -30,11 +31,13 @@ const SIDES = [
 
 export function Lobby() {
     const [starting, setStarting] = createSignal(false);
+    const [boardOpen, setBoardOpen] = createSignal(false);
     const lists = () => {
         watch();
         const mine = [];
         const open = [];
         const done = [];
+        const playing = [];
         const all = Array.from(games.values()).sort((a, b) => b.ts - a.ts);
         for (const g of all) {
             if (g.merged) continue;
@@ -43,16 +46,42 @@ export function Lobby() {
                 if (slot !== -1 && !g.cancelled) done.push(g);
             } else if (slot !== -1) mine.push(g);
             else if (g.players.indexOf(null) !== -1 && g.creator !== me) open.push(g);
+            else if (g.state && !g.local) playing.push(g);
         }
-        return { mine, open, done: done.slice(0, 10) };
+        // games in progress between two other players, most recent first; a game waiting for a player is not live
+        const byGid = new Map(playing.map((g) => [g.gid, g]));
+        const live = ZamGames.liveGames(
+            playing.map((g) => ({
+                gid: g.gid,
+                players: g.players.slice(),
+                ts: g.ts,
+                over: isDone(g) || !!ZamGames.over(g.gid),
+            })),
+        ).map((item) => byGid.get(item.gid));
+        return { mine, live, open, done: done.slice(0, 10) };
     };
+    // the leaderboard counts every finished room game this device knows, v1 and v2 alike
+    const board = createMemo(() => {
+        watch();
+        const results = [];
+        for (const g of games.values()) {
+            if (g.local || g.cancelled || !isDone(g)) continue;
+            const winner = g.state.winner;
+            results.push({
+                players: g.players.filter((p) => !!p),
+                winners: winner !== -1 && g.players[winner] ? [g.players[winner]] : [],
+                ts: g.ts,
+            });
+        }
+        return ZamGames.leaderboard(results);
+    });
     const challenge = async () => {
         setStarting(true);
         await startRoomGame(chosenSide());
         setStarting(false);
     };
     return (
-        <section class="lobby">
+        <section class="lobby" ref={(el) => (ui.lobbyEl = el)}>
             <header class="paper burnt title-banner" ref={torn("tblr", 6, 3)}>
                 <h1>Wyrm Hunt</h1>
                 <p>A dragon against three dwarves, for two players</p>
@@ -85,6 +114,9 @@ export function Lobby() {
                         <input type="checkbox" checked={wantInvite()} onChange={(e) => setWantInvite(e.currentTarget.checked)} /> Post an invite
                     </label>
                     <span class="spacer" />
+                    <button type="button" class="btn" aria-expanded={boardOpen()} onClick={() => setBoardOpen(!boardOpen())}>
+                        Leaderboard
+                    </button>
                     <button type="button" class="btn" onClick={toggleRules}>
                         <Icon name="rules" />
                         Rules
@@ -95,9 +127,16 @@ export function Lobby() {
                 <Show when={lobbyNote()}>{(note) => <p class={"note" + (note().isError ? " err" : "")}>{note().text}</p>}</Show>
                 <div class="lists">
                     <GameList title="Your games" idle="No games yet." games={lists().mine} />
+                    <GameList title="Live now" idle="No games are being played right now." games={lists().live} live />
                     <GameList title="Open challenges" idle="Nobody is waiting for a player." games={lists().open} />
                     <GameList title="Finished" idle="No finished games." games={lists().done} />
                 </div>
+                <Show when={boardOpen()}>
+                    <section>
+                        <h2>Leaderboard</h2>
+                        <Leaderboard rows={board} />
+                    </section>
+                </Show>
             </div>
         </section>
     );
@@ -137,14 +176,14 @@ function GameList(props) {
             <h2>{props.title}</h2>
             <Show when={props.games.length} fallback={<p class="entry-empty">{gamesLoaded() ? props.idle : "Looking for games..."}</p>}>
                 <ul>
-                    <For each={props.games}>{(g) => <GameEntry game={g} />}</For>
+                    <For each={props.games}>{(g) => <GameEntry game={g} live={props.live} />}</For>
                 </ul>
             </Show>
         </section>
     );
 }
 
-/** A game in a list: the other player's face, who plays what, and where the game stands. */
+/** A game in a list: the other player's face, who plays what, and where the game stands. A live game is watched, so it says so. */
 function GameEntry(props) {
     const info = () => {
         watch();
@@ -155,7 +194,8 @@ function GameEntry(props) {
             slot === -1
                 ? (g.players[0] ? nameOf(g.players[0]) : "Open seat") + " vs " + (g.players[1] ? nameOf(g.players[1]) : "Open seat")
                 : (slot === 0 ? "Dragon" : "Dwarves") + ", " + (other ? "vs " + nameOf(other) : "waiting for an opponent");
-        return { vs, status: gameStatus(g), face: slot === -1 ? g.players[0] || g.players[1] : other };
+        const status = props.live ? { text: "Watch", go: false, done: false } : gameStatus(g);
+        return { vs, status, face: slot === -1 ? g.players[0] || g.players[1] : other };
     };
     return (
         <li>
@@ -168,4 +208,30 @@ function GameEntry(props) {
             </button>
         </li>
     );
+}
+
+/** The leaderboard rows, drawn by the shared block into this element each time they change. */
+function Leaderboard(props) {
+    let box;
+    createEffect(() => {
+        const rows = props.rows();
+        if (box) ZamGames.renderLeaderboard(box, rows, nameOf, leaderAvatar);
+    });
+    return <div class="leaderboard" ref={box} />;
+}
+
+/** A player's avatar as a plain element, for the leaderboard block. */
+function leaderAvatar(userId) {
+    const face = avatarOf(userId);
+    const el = document.createElement("span");
+    el.className = "avatar";
+    el.setAttribute("aria-hidden", "true");
+    el.style.background = face.colour;
+    if (face.src) {
+        const img = document.createElement("img");
+        img.src = face.src;
+        img.alt = "";
+        el.appendChild(img);
+    } else el.textContent = face.initial;
+    return el;
 }

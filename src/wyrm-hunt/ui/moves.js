@@ -1,11 +1,12 @@
 // Sending room events: moves, new games, joining, and revealing the creator's seed.
 import { ZamWidget } from "../widget-api.js";
+import { ZamGames } from "../zam-games.js";
 import { Sfx } from "../sfx.js";
 import { sha256, randomHex, actorOf, applyAct } from "../rules.js";
 import { sound } from "../audio.js";
 import { turnSend, turnState } from "./turn.js";
 import { storeSet } from "./dom.js";
-import { addMention, newGameId, seal, unseal } from "./host.js";
+import { addMention, seal, unseal } from "./host.js";
 import { postInvite } from "./invite.js";
 import { flash, refreshView, showLobbyNote, wantInvite } from "../view/store.js";
 import { nameOf } from "./members.js";
@@ -17,6 +18,17 @@ import { CAP_SEND, EVENT_TYPE, games, HEX32, me, mySeeds, seenEvents, view } fro
 
 export function sendGameEvent(content) {
     return ZamWidget.sendEvent(EVENT_TYPE, content);
+}
+/**
+ * The text a new game's seed is sealed with, for the creator's own devices. A v2 game's id
+ * is only known after the send, so the seal uses the seed's hash, which is in the event.
+ */
+function sealKeyText(seedHash) {
+    return me + ":" + seedHash + ":seed";
+}
+/** The seal key of a game this player created: v2 games by hash, v1 games by their id. */
+function sealKeyOf(g) {
+    return ZamGames.isV2Id(g.gid) ? sealKeyText(g.seedHash) : me + ":" + g.gid + ":seed";
 }
 /** Plays `act` for the player: at once in a practice game, else as a room event. */
 export async function sendAct(act) {
@@ -55,11 +67,12 @@ export async function sendAct(act) {
     const content = {
         v: 1,
         kind: "move",
-        game: g.gid,
         n: g.n + 1,
         act,
         players: g.players.slice(),
     };
+    // the move that ends the game names its winner, so the game can leave the live list
+    const end = next.winner !== -1 ? { winners: [g.players[next.winner]] } : null;
     const who =
         next.winner !== -1 ? g.players[1 - slot] : g.players[actorOf(next)];
     addMention(content, who, nameOf(me) + " moved in Wyrm Hunt. Your turn.");
@@ -78,11 +91,20 @@ export async function sendAct(act) {
     storeSet(seenKey(g.gid), String(g.n));
     turnSend("send");
     playFx(next.fx, next.winner);
+    // linked just before the send, so the heads are the ones this device knows
+    ZamGames.link(g.gid, content, end);
     try {
         const r = await sendGameEvent(content);
         if (r && r.event_id) {
             seenEvents.add(r.event_id);
             recordEvent(g.gid, r.event_id, me, "move");
+            ZamGames.note({
+                type: EVENT_TYPE,
+                sender: me,
+                content,
+                event_id: r.event_id,
+                origin_server_ts: Date.now(),
+            });
         }
     } catch (e) {
         Object.assign(g, saved); // the room never saw this move
@@ -99,16 +121,16 @@ export async function newGame(opponent, rematchOf, side) {
         showLobbyNote("Zam did not allow this widget to send moves.", true);
         return null;
     }
-    const gid = newGameId();
     const seed = randomHex(16);
-    const content = {
+    const seedHash = sha256(seed);
+    // the genesis event: its own event id is the game's id, so nothing names the game yet
+    const content = ZamGames.genesis({
         v: 1,
         kind: "new",
-        game: gid,
         side,
-        seed_hash: sha256(seed),
-        sealed: seal(seed, me + ":" + gid + ":seed"),
-    };
+        seed_hash: seedHash,
+        sealed: seal(seed, sealKeyText(seedHash)),
+    });
     if (opponent) content.opponent = opponent;
     if (rematchOf) content.rematch = rematchOf;
     const invite = wantInvite();
@@ -117,29 +139,36 @@ export async function newGame(opponent, rematchOf, side) {
         invite ? null : opponent,
         nameOf(me) + " wants a rematch at Wyrm Hunt.",
     );
-    const ev = {
-        type: EVENT_TYPE,
-        sender: me,
-        content,
-        origin_server_ts: Date.now(),
-    };
-    mySeeds.set(gid, seed);
+    let gid = null;
     try {
         const r = await sendGameEvent(content);
-        ev.event_id = r && r.event_id;
+        gid = (r && r.event_id) || null;
     } catch (e) {
-        mySeeds.delete(gid);
+        gid = null;
+    }
+    if (!gid) {
         showLobbyNote("Could not start a game in this room.", true);
         return null;
     }
-    ingest(ev, false);
+    mySeeds.set(gid, seed);
+    ingest(
+        {
+            type: EVENT_TYPE,
+            sender: me,
+            content,
+            event_id: gid,
+            origin_server_ts: Date.now(),
+        },
+        false,
+    );
     if (invite) postInvite(gid, opponent, side).catch(() => {});
     return gid;
 }
 export async function joinGame(g) {
     const seed = randomHex(16);
-    const content = { v: 1, kind: "join", game: g.gid, seed };
+    const content = { v: 1, kind: "join", seed };
     addMention(content, g.creator, nameOf(me) + " joined your Wyrm Hunt game.");
+    ZamGames.link(g.gid, content);
     const r = await sendGameEvent(content);
     ingest(
         {
@@ -161,12 +190,12 @@ export function revealDue() {
             continue;
         let seed = mySeeds.get(g.gid);
         if (!seed && g.sealed) {
-            const s = unseal(g.sealed, me + ":" + g.gid + ":seed");
+            const s = unseal(g.sealed, sealKeyOf(g));
             if (s && HEX32.test(s) && sha256(s) === g.seedHash) seed = s;
         }
         if (!seed) continue;
         g.revealing = true;
-        const content = { v: 1, kind: "start", game: g.gid, seed };
+        const content = ZamGames.link(g.gid, { v: 1, kind: "start", seed });
         sendGameEvent(content)
             .then((r) => {
                 ingest(

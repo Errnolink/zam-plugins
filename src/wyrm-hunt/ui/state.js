@@ -78,4 +78,7 @@ export const ui = {
     endingAt: 0,
     // A game id from a launch message, waiting for the game to arrive from the room.
     pendingLaunch: null,
+    // The lobby and the game screen elements: where the loading bar and the leaderboard go.
+    lobbyEl: null,
+    gameEl: null,
 };

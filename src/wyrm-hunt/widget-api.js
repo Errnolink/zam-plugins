@@ -174,6 +174,32 @@ export const ZamWidget = (() => {
             const r = await request("org.matrix.msc2876.read_events", data);
             return Array.isArray(r.events) ? r.events : [];
         },
+        async request(action, data) {
+            await ready;
+            return request(action, data);
+        },
+        async readRelations(eventId, relType, from, limit) {
+            await ready;
+            const data = {
+                event_id: eventId,
+                rel_type: relType,
+                limit: limit || 100,
+                direction: "b",
+            };
+            if (from) data.from = from;
+            const r = await request("org.matrix.msc3869.read_relations", data);
+            return {
+                chunk: Array.isArray(r.chunk) ? r.chunk : [],
+                next: r.next_batch || null,
+            };
+        },
+        async readEvent(eventId) {
+            await ready;
+            const r = await request("moe.crafty.read_event", {
+                event_id: eventId,
+            });
+            return r.event || null;
+        },
         onEvent(fn) {
             eventListeners.add(fn);
             return () => eventListeners.delete(fn);

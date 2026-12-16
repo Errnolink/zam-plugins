@@ -9,7 +9,7 @@
                 "format": 1,
                 "id": "com.zam.pizza-panic",
                 "name": "Pizza Panic",
-                "version": "1.0.12",
+                "version": "1.1.0",
                 "description": "Multiplayer pizza counter for up to eight chefs: paint the sauce, drag the cheese and toppings onto the pizzas and ship them from the lead slot, with the Tarantella Napoletana looping in the background, in a timed round or a speeding-up survival shift.",
                 "author": "Zam",
                 "capabilities": [
@@ -263,6 +263,20 @@
                 height: 4px;
                 border-radius: 2px;
                 background: var(--cheese);
+            }
+            #board-section > summary {
+                cursor: pointer;
+                list-style: none;
+            }
+            #board-section > summary::-webkit-details-marker {
+                display: none;
+            }
+            #board-section > summary h2 {
+                display: inline-block;
+                min-width: 180px;
+            }
+            #leaderboard {
+                padding: 4px 0 0;
             }
             .games {
                 list-style: none;
@@ -715,10 +729,19 @@
                 <p class="empty" id="open-empty">Nobody is at the counter.</p>
             </div>
             <div class="section">
+                <h2>Live now</h2>
+                <ul class="games" id="live-games"></ul>
+                <p class="empty" id="live-empty">Nobody is cooking right now.</p>
+            </div>
+            <div class="section">
                 <h2>Finished</h2>
                 <ul class="games" id="done-games"></ul>
                 <p class="empty" id="done-empty">No finished rounds.</p>
             </div>
+            <details class="section" id="board-section">
+                <summary><h2>Leaderboard</h2></summary>
+                <div id="leaderboard"></div>
+            </details>
             <div class="section">
                 <h2>How to play</h2>
                 <ol class="rules">
@@ -1241,6 +1264,32 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                         );
                         return Array.isArray(r.events) ? r.events : [];
                     },
+                    async request(action, data) {
+                        await ready;
+                        return request(action, data);
+                    },
+                    async readRelations(eventId, relType, from, limit) {
+                        await ready;
+                        const data = {
+                            event_id: eventId,
+                            rel_type: relType,
+                            limit: limit || 100,
+                            direction: "b",
+                        };
+                        if (from) data.from = from;
+                        const r = await request("org.matrix.msc3869.read_relations", data);
+                        return {
+                            chunk: Array.isArray(r.chunk) ? r.chunk : [],
+                            next: r.next_batch || null,
+                        };
+                    },
+                    async readEvent(eventId) {
+                        await ready;
+                        const r = await request("moe.crafty.read_event", {
+                            event_id: eventId,
+                        });
+                        return r.event || null;
+                    },
                     onEvent(fn) {
                         eventListeners.add(fn);
                         return () => eventListeners.delete(fn);
@@ -1252,6 +1301,670 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 };
             })();
             /* ============================ END ZAM WIDGET API CLIENT ==================== */
+            /* ============================================================================
+             * ZAM GAMES - identical in every game widget. Edit src/widget-shared/zam-games.js
+             * and run pnpm sync:widgets; never edit a copy.
+             * Game events v2 (widgets/GAMES.md): a game is named by its genesis event id,
+             * every event links to the game's heads (prev_events, a DAG), and one game can
+             * be read on its own. Also the room loading phases, the loading bar, the
+             * live-games list and the leaderboard. Needs the ZAM WIDGET API CLIENT block
+             * (the global ZamWidget) and document.
+             * ========================================================================== */
+            const ZamGames = (() => {
+                const REL = "moe.crafty.game";
+                const MARK = "moe.crafty.game";
+                const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+                const MAX_GAP_FETCHES = 200;
+                const MAX_RELATION_PAGES = 50;
+                const GAME_CONCURRENCY = 4;
+
+                const CSS = [
+                    ".zg-loading{position:absolute;top:0;left:0;right:0;z-index:5;pointer-events:none;opacity:0;transition:opacity .2s ease;font:600 11px/16px system-ui,sans-serif;color:inherit}",
+                    ".zg-loading.zg-on{opacity:1}",
+                    ".zg-track{position:absolute;top:0;left:0;right:0;height:2px;overflow:hidden;background:var(--zg-track,rgba(127,127,127,.25))}",
+                    ".zg-stripe{position:absolute;top:0;bottom:0;left:-40%;width:40%;background:var(--zg-accent,currentColor);opacity:.8;animation:zg-slide 1.1s linear infinite}",
+                    ".zg-label{position:absolute;top:5px;left:8px;opacity:.8;white-space:nowrap}",
+                    "@keyframes zg-slide{from{left:-40%}to{left:100%}}",
+                    "@media (prefers-reduced-motion:reduce){.zg-loading{transition:none}.zg-track{display:none}.zg-stripe{animation:none}}",
+                    ".zg-board{list-style:none;margin:0;padding:0}",
+                    ".zg-row{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px}",
+                    ".zg-rank{width:1.6em;flex:none;text-align:right;opacity:.6;font-variant-numeric:tabular-nums}",
+                    ".zg-avatar{flex:none;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center}",
+                    ".zg-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+                    ".zg-record{flex:none;font-variant-numeric:tabular-nums;opacity:.8}",
+                    ".zg-empty{font-size:13px;opacity:.7;padding:4px 0}",
+                ].join("\n");
+
+                let eventType = "";
+                let bundle = "";
+                // gid -> { events: Map(event_id -> event), heads: Set(event_id), named: Set(event_id) }
+                // named is every id some known event lists in prev_events.
+                const games = new Map();
+                const readCache = new Map();
+                let readSupported = true;
+                let cssDone = false;
+                const bars = new WeakMap();
+
+                function configure(opts) {
+                    const o = opts || {};
+                    if (typeof o.eventType === "string") eventType = o.eventType;
+                    if (typeof o.bundle === "string") bundle = o.bundle;
+                }
+
+                function isV2Id(gid) {
+                    return typeof gid === "string" && gid.charAt(0) === "$";
+                }
+
+                function tsOf(ev) {
+                    return ev && typeof ev.origin_server_ts === "number"
+                        ? ev.origin_server_ts
+                        : 0;
+                }
+
+                function uniq(list) {
+                    const out = [];
+                    (Array.isArray(list) ? list : []).forEach((x) => {
+                        if (typeof x === "string" && out.indexOf(x) < 0) out.push(x);
+                    });
+                    return out;
+                }
+
+                function prevOf(ev) {
+                    const c = (ev && ev.content) || {};
+                    return Array.isArray(c.prev_events)
+                        ? c.prev_events.filter((p) => typeof p === "string")
+                        : [];
+                }
+
+                function gameIdOf(ev) {
+                    if (!ev || typeof ev !== "object") return null;
+                    const c = ev.content || {};
+                    const rel = c["m.relates_to"];
+                    if (rel && rel.rel_type === REL && typeof rel.event_id === "string")
+                        return rel.event_id;
+                    const mark = c[MARK];
+                    if (
+                        mark &&
+                        mark.v === 2 &&
+                        typeof c.game !== "string" &&
+                        typeof ev.event_id === "string"
+                    ) {
+                        return ev.event_id;
+                    }
+                    if (typeof c.game === "string") return c.game;
+                    return null;
+                }
+
+                function isGenesis(ev) {
+                    if (!ev || typeof ev.event_id !== "string" || !ev.content) return false;
+                    const c = ev.content;
+                    const mark = c[MARK];
+                    return (
+                        !!mark &&
+                        mark.v === 2 &&
+                        typeof c.game !== "string" &&
+                        gameIdOf(ev) === ev.event_id
+                    );
+                }
+
+                function genesis(content) {
+                    content[MARK] = { v: 2, bundle: bundle };
+                    delete content.game;
+                    return content;
+                }
+
+                function note(ev) {
+                    if (!ev || typeof ev.event_id !== "string") return;
+                    const gid = gameIdOf(ev);
+                    if (!gid) return;
+                    let g = games.get(gid);
+                    if (!g) {
+                        g = { events: new Map(), heads: new Set(), named: new Set() };
+                        games.set(gid, g);
+                    }
+                    if (g.events.has(ev.event_id)) return;
+                    g.events.set(ev.event_id, ev);
+                    prevOf(ev).forEach((p) => {
+                        g.named.add(p);
+                        g.heads.delete(p);
+                    });
+                    if (g.named.has(ev.event_id)) return;
+                    if (!isV2Id(gid)) {
+                        // Version 1 games have no prev_events: the newest event is the only head.
+                        let cur = null;
+                        g.heads.forEach((id) => {
+                            cur = g.events.get(id) || cur;
+                        });
+                        if (!cur || tsOf(ev) >= tsOf(cur)) {
+                            g.heads.clear();
+                            g.heads.add(ev.event_id);
+                        }
+                        return;
+                    }
+                    g.heads.add(ev.event_id);
+                }
+
+                function link(gid, content, end) {
+                    const c = content || {};
+                    c.game = gid;
+                    if (!isV2Id(gid)) return c;
+                    const g = games.get(gid);
+                    const heads = g ? Array.from(g.heads).sort() : [];
+                    c.prev_events = heads.length ? heads : [gid];
+                    c["m.relates_to"] = { rel_type: REL, event_id: gid };
+                    const mark = { v: 2, bundle: bundle };
+                    if (end) {
+                        mark.over = true;
+                        const result = { winners: uniq(end.winners) };
+                        if (end.scores && typeof end.scores === "object") {
+                            const scores = {};
+                            Object.keys(end.scores).forEach((k) => {
+                                const v = end.scores[k];
+                                if (
+                                    typeof v === "number" &&
+                                    isFinite(v) &&
+                                    Math.floor(v) === v
+                                )
+                                    scores[k] = v;
+                            });
+                            result.scores = scores;
+                        }
+                        mark.result = result;
+                    }
+                    c[MARK] = mark;
+                    return c;
+                }
+
+                // Kahn's algorithm over prev_events with a min-heap ordered by
+                // origin_server_ts, then event_id, then input position.
+                function cmpNode(a, b) {
+                    if (a.ts !== b.ts) return a.ts - b.ts;
+                    const x = a.id || "";
+                    const y = b.id || "";
+                    if (x < y) return -1;
+                    if (x > y) return 1;
+                    return a.i - b.i;
+                }
+
+                function heapPush(h, n) {
+                    h.push(n);
+                    let i = h.length - 1;
+                    while (i > 0) {
+                        const p = (i - 1) >> 1;
+                        if (cmpNode(h[i], h[p]) >= 0) break;
+                        const t = h[i];
+                        h[i] = h[p];
+                        h[p] = t;
+                        i = p;
+                    }
+                }
+
+                function heapPop(h) {
+                    const top = h[0];
+                    const last = h.pop();
+                    if (h.length) {
+                        h[0] = last;
+                        let i = 0;
+                        for (;;) {
+                            const l = 2 * i + 1;
+                            const r = l + 1;
+                            let m = i;
+                            if (l < h.length && cmpNode(h[l], h[m]) < 0) m = l;
+                            if (r < h.length && cmpNode(h[r], h[m]) < 0) m = r;
+                            if (m === i) break;
+                            const t = h[i];
+                            h[i] = h[m];
+                            h[m] = t;
+                            i = m;
+                        }
+                    }
+                    return top;
+                }
+
+                function order(events) {
+                    const nodes = [];
+                    const idx = new Map();
+                    (Array.isArray(events) ? events : []).forEach((ev) => {
+                        if (!ev) return;
+                        const id = typeof ev.event_id === "string" ? ev.event_id : null;
+                        if (id !== null && idx.has(id)) return;
+                        const node = {
+                            ev: ev,
+                            id: id,
+                            ts: tsOf(ev),
+                            i: nodes.length,
+                            indeg: 0,
+                            kids: [],
+                            done: false,
+                        };
+                        if (id !== null) idx.set(id, node);
+                        nodes.push(node);
+                    });
+                    nodes.forEach((n) => {
+                        const seen = new Set();
+                        prevOf(n.ev).forEach((p) => {
+                            if (p === n.id || seen.has(p)) return;
+                            seen.add(p);
+                            const parent = idx.get(p);
+                            if (!parent) return; // unknown prev: treated as a root
+                            n.indeg += 1;
+                            parent.kids.push(n);
+                        });
+                    });
+                    const heap = [];
+                    nodes.forEach((n) => {
+                        if (n.indeg === 0) heapPush(heap, n);
+                    });
+                    const out = [];
+                    while (heap.length) {
+                        const n = heapPop(heap);
+                        n.done = true;
+                        out.push(n.ev);
+                        n.kids.forEach((k) => {
+                            k.indeg -= 1;
+                            if (k.indeg === 0) heapPush(heap, k);
+                        });
+                    }
+                    if (out.length < nodes.length) {
+                        // Cycles: whatever is left goes in plain timestamp order.
+                        nodes
+                            .filter((n) => !n.done)
+                            .sort(cmpNode)
+                            .forEach((n) => out.push(n.ev));
+                    }
+                    return out;
+                }
+
+                function over(gid) {
+                    const g = games.get(gid);
+                    if (!g) return null;
+                    let best = null;
+                    let bestTs = -Infinity;
+                    g.events.forEach((ev) => {
+                        const m = (ev.content || {})[MARK];
+                        if (!m || m.over !== true) return;
+                        const t = tsOf(ev);
+                        if (best === null || t >= bestTs) {
+                            best = m;
+                            bestTs = t;
+                        }
+                    });
+                    return best;
+                }
+
+                function isUnsupported(err) {
+                    const msg = String((err && err.message) || err || "");
+                    return /unknown|unsupported|not supported|unrecogni[sz]ed|no such action/i.test(
+                        msg,
+                    );
+                }
+
+                function readEvent(id) {
+                    if (!readSupported || typeof id !== "string" || !id)
+                        return Promise.resolve(null);
+                    if (typeof ZamWidget.readEvent !== "function") {
+                        readSupported = false;
+                        return Promise.resolve(null);
+                    }
+                    const cached = readCache.get(id);
+                    if (cached) return cached;
+                    const p = Promise.resolve()
+                        .then(() => ZamWidget.readEvent(id))
+                        .then(
+                            (ev) => {
+                                if (!ev) readCache.delete(id);
+                                return ev || null;
+                            },
+                            (err) => {
+                                readCache.delete(id);
+                                if (isUnsupported(err)) readSupported = false;
+                                return null;
+                            },
+                        );
+                    readCache.set(id, p);
+                    return p;
+                }
+
+                function eventsOf(gid) {
+                    const g = games.get(gid);
+                    if (!g) return [];
+                    const list = order(Array.from(g.events.values()));
+                    const i = list.findIndex((ev) => ev.event_id === gid);
+                    if (i > 0) {
+                        const gen = list[i];
+                        list.splice(i, 1);
+                        list.unshift(gen);
+                    }
+                    return list;
+                }
+
+                function countOf(gid) {
+                    const g = games.get(gid);
+                    return g ? g.events.size : 0;
+                }
+
+                function missingPrevs(gid) {
+                    const g = games.get(gid);
+                    if (!g) return [];
+                    const out = new Set();
+                    g.events.forEach((ev) => {
+                        prevOf(ev).forEach((p) => {
+                            if (!g.events.has(p)) out.add(p);
+                        });
+                    });
+                    return Array.from(out);
+                }
+
+                async function fetchRelations(gid, onProgress) {
+                    let from = null;
+                    for (let page = 0; page < MAX_RELATION_PAGES; page += 1) {
+                        const res = await ZamWidget.readRelations(gid, REL, from, 100);
+                        const chunk = res && Array.isArray(res.chunk) ? res.chunk : [];
+                        chunk.forEach((ev) => note(ev));
+                        if (onProgress) onProgress(countOf(gid));
+                        const next = res && res.next ? res.next : null;
+                        if (!next || next === from) return;
+                        from = next;
+                    }
+                }
+
+                async function fillGaps(gid, onProgress) {
+                    const tried = new Set();
+                    let budget = MAX_GAP_FETCHES;
+                    for (;;) {
+                        const missing = missingPrevs(gid).filter((id) => !tried.has(id));
+                        if (!missing.length || budget <= 0) return;
+                        let progressed = false;
+                        for (const id of missing) {
+                            if (budget <= 0) break;
+                            budget -= 1;
+                            tried.add(id);
+                            const ev = await readEvent(id);
+                            if (ev) {
+                                note(ev);
+                                progressed = true;
+                                if (onProgress) onProgress(countOf(gid));
+                            }
+                        }
+                        if (!progressed) return;
+                    }
+                }
+
+                function readGame(gid, opts) {
+                    const o = opts || {};
+                    const onProgress =
+                        typeof o.onProgress === "function" ? o.onProgress : null;
+                    if (!isV2Id(gid)) return Promise.resolve(eventsOf(gid));
+                    return (async () => {
+                        try {
+                            await fetchRelations(gid, onProgress);
+                        } catch (_) {
+                            // Keep whatever is known; the genesis and gap reads may still work.
+                        }
+                        const g = games.get(gid);
+                        if (!g || !g.events.has(gid)) {
+                            const gen = await readEvent(gid);
+                            if (gen) note(gen);
+                        }
+                        await fillGaps(gid, onProgress);
+                        return eventsOf(gid);
+                    })();
+                }
+
+                function sortByTs(list) {
+                    return (Array.isArray(list) ? list : [])
+                        .filter((ev) => !!ev)
+                        .sort((a, b) => tsOf(a) - tsOf(b));
+                }
+
+                async function loadRoom(opts) {
+                    const o = opts || {};
+                    const quickLimit = o.quickLimit || 100;
+                    const fullLimit = o.fullLimit || 600;
+                    const onEvents = typeof o.onEvents === "function" ? o.onEvents : null;
+                    const onPhase = typeof o.onPhase === "function" ? o.onPhase : null;
+                    const phase = (name, err) => {
+                        if (onPhase) onPhase(name, err);
+                    };
+
+                    phase("quick");
+                    let quick = [];
+                    try {
+                        quick = sortByTs(await ZamWidget.readEvents(eventType, quickLimit));
+                        quick.forEach((ev) => note(ev));
+                        // A v2 game whose genesis is not in the quick read arrives whole in
+                        // the games phase, in DAG order. Its later events are held back
+                        // here: a widget that saw them before their game would drop them.
+                        // A v1 game cut off by the quick window arrives in the history phase.
+                        const quickIds = new Set(quick.map((ev) => ev.event_id));
+                        const v1Started = new Set();
+                        quick.forEach((ev) => {
+                            const gid = gameIdOf(ev);
+                            if (
+                                gid &&
+                                !isV2Id(gid) &&
+                                ev.content &&
+                                ev.content.kind === "new"
+                            )
+                                v1Started.add(gid);
+                        });
+                        const whole = quick.filter((ev) => {
+                            const gid = gameIdOf(ev);
+                            if (!gid) return true;
+                            return isV2Id(gid) ? quickIds.has(gid) : v1Started.has(gid);
+                        });
+                        if (onEvents) onEvents(whole, "quick");
+                    } catch (err) {
+                        quick = [];
+                        phase("error:quick", err);
+                    }
+
+                    phase("games");
+                    try {
+                        const quickIds = new Set(quick.map((ev) => ev.event_id));
+                        const seen = new Set();
+                        const gids = [];
+                        quick.forEach((ev) => {
+                            const gid = gameIdOf(ev);
+                            if (!gid || !isV2Id(gid) || seen.has(gid) || quickIds.has(gid))
+                                return;
+                            seen.add(gid);
+                            gids.push(gid);
+                        });
+                        let next = 0;
+                        const worker = async () => {
+                            while (next < gids.length) {
+                                const gid = gids[next];
+                                next += 1;
+                                try {
+                                    const evs = await readGame(gid);
+                                    if (onEvents) onEvents(evs, "games");
+                                } catch (err) {
+                                    phase("error:games", err);
+                                }
+                            }
+                        };
+                        const workers = [];
+                        for (
+                            let i = 0;
+                            i < Math.min(GAME_CONCURRENCY, gids.length);
+                            i += 1
+                        ) {
+                            workers.push(worker());
+                        }
+                        await Promise.all(workers);
+                    } catch (err) {
+                        phase("error:games", err);
+                    }
+
+                    phase("history");
+                    try {
+                        const hist = sortByTs(
+                            await ZamWidget.readEvents(eventType, fullLimit),
+                        );
+                        hist.forEach((ev) => note(ev));
+                        if (onEvents) onEvents(hist, "history");
+                    } catch (err) {
+                        phase("error:history", err);
+                    }
+                    phase("done");
+                }
+
+                function injectCss() {
+                    if (cssDone || typeof document === "undefined") return;
+                    cssDone = true;
+                    const style = document.createElement("style");
+                    style.setAttribute("data-zg", "");
+                    style.textContent = CSS;
+                    (document.head || document.documentElement).appendChild(style);
+                }
+
+                function loadingBar(parent) {
+                    if (bars.has(parent)) return bars.get(parent);
+                    injectCss();
+                    const el = document.createElement("div");
+                    el.className = "zg-loading";
+                    el.setAttribute("role", "status");
+                    el.setAttribute("aria-live", "polite");
+                    const track = document.createElement("div");
+                    track.className = "zg-track";
+                    const stripe = document.createElement("div");
+                    stripe.className = "zg-stripe";
+                    track.appendChild(stripe);
+                    const label = document.createElement("div");
+                    label.className = "zg-label";
+                    el.appendChild(track);
+                    el.appendChild(label);
+                    if (getComputedStyle(parent).position === "static")
+                        parent.style.position = "relative";
+                    parent.insertBefore(el, parent.firstChild);
+                    const api = {
+                        el: el,
+                        set(text) {
+                            if (text === null || text === undefined) {
+                                el.classList.remove("zg-on");
+                                return;
+                            }
+                            label.textContent = String(text);
+                            el.classList.add("zg-on");
+                        },
+                    };
+                    bars.set(parent, api);
+                    return api;
+                }
+
+                function liveGames(list, now) {
+                    const cutoff = (typeof now === "number" ? now : Date.now()) - WEEK_MS;
+                    return (Array.isArray(list) ? list : [])
+                        .filter(
+                            (g) =>
+                                g && !g.over && typeof g.ts === "number" && g.ts >= cutoff,
+                        )
+                        .sort((a, b) => b.ts - a.ts);
+                }
+
+                function leaderboard(results) {
+                    const rows = new Map();
+                    const rowOf = (id) => {
+                        let r = rows.get(id);
+                        if (!r) {
+                            r = { userId: id, wins: 0, losses: 0, draws: 0, played: 0 };
+                            rows.set(id, r);
+                        }
+                        return r;
+                    };
+                    (Array.isArray(results) ? results : []).forEach((game) => {
+                        if (!game) return;
+                        const winners = uniq(game.winners);
+                        const all = uniq(uniq(game.players).concat(winners));
+                        all.forEach((id) => {
+                            const r = rowOf(id);
+                            r.played += 1;
+                            if (!winners.length) r.draws += 1;
+                            else if (winners.indexOf(id) >= 0) r.wins += 1;
+                            else r.losses += 1;
+                        });
+                    });
+                    const rate = (r) => (r.played ? r.wins / r.played : 0);
+                    return Array.from(rows.values()).sort((a, b) => {
+                        if (b.wins !== a.wins) return b.wins - a.wins;
+                        const ra = rate(a);
+                        const rb = rate(b);
+                        if (ra !== rb) return rb - ra;
+                        if (b.played !== a.played) return b.played - a.played;
+                        if (a.userId < b.userId) return -1;
+                        if (a.userId > b.userId) return 1;
+                        return 0;
+                    });
+                }
+
+                function span(cls, text) {
+                    const s = document.createElement("span");
+                    s.className = cls;
+                    s.textContent = text === null || text === undefined ? "" : String(text);
+                    return s;
+                }
+
+                function renderLeaderboard(container, rows, nameOf, avatarEl) {
+                    injectCss();
+                    container.textContent = "";
+                    const list = Array.isArray(rows) ? rows : [];
+                    if (!list.length) {
+                        const empty = document.createElement("div");
+                        empty.className = "zg-empty";
+                        empty.textContent = "No finished games yet.";
+                        container.appendChild(empty);
+                        return;
+                    }
+                    const ol = document.createElement("ol");
+                    ol.className = "zg-board";
+                    list.forEach((row, i) => {
+                        const li = document.createElement("li");
+                        li.className = "zg-row";
+                        li.appendChild(span("zg-rank", String(i + 1) + "."));
+                        if (typeof avatarEl === "function") {
+                            const av = avatarEl(row.userId);
+                            if (av) {
+                                const wrap = span("zg-avatar", "");
+                                wrap.appendChild(av);
+                                li.appendChild(wrap);
+                            }
+                        }
+                        const name = typeof nameOf === "function" ? nameOf(row.userId) : "";
+                        li.appendChild(span("zg-name", name || row.userId));
+                        li.appendChild(
+                            span(
+                                "zg-record",
+                                row.wins + "-" + row.losses + "-" + row.draws,
+                            ),
+                        );
+                        ol.appendChild(li);
+                    });
+                    container.appendChild(ol);
+                }
+
+                return {
+                    REL: REL,
+                    MARK: MARK,
+                    configure: configure,
+                    gameIdOf: gameIdOf,
+                    isGenesis: isGenesis,
+                    genesis: genesis,
+                    note: note,
+                    link: link,
+                    isV2Id: isV2Id,
+                    order: order,
+                    over: over,
+                    readEvent: readEvent,
+                    readGame: readGame,
+                    loadRoom: loadRoom,
+                    loadingBar: loadingBar,
+                    liveGames: liveGames,
+                    leaderboard: leaderboard,
+                    renderLeaderboard: renderLeaderboard,
+                };
+            })();
+            /* ============================ END ZAM GAMES ================================ */
             /* ============================================================================
              * Pizza Panic - a multiplayer take on the Club Penguin counter game.
              *
@@ -1306,6 +2019,11 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
             const STANDALONE = window.parent === window;
             const me = ZamWidget.userId || (STANDALONE ? "@practice:local" : "");
             const DEBUG = QUERY.get("debug") === "1";
+            ZamGames.configure({ eventType: EVENT_TYPE, bundle: WIDGET_BUNDLE_ID });
+            /** A game id: a v1 random hex id, or a v2 genesis event id ("$..."). */
+            function isGameId(g) {
+                return typeof g === "string" && (/^[0-9a-f]{8,32}$/.test(g) || /^\$[A-Za-z0-9_\-+\/=.:]{4,255}$/.test(g));
+            }
 
             // ---- Standalone practice mode ----------------------------------------------------------
             // With no Zam parent (the file opened by itself, say from a file card) nothing answers
@@ -1905,18 +2623,18 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 }
             }
             function sendResult() {
-                if (!net || !st || st.sentResult || net.mySlot === -1) return;
+                if (!net || !st || st.sentResult || net.mySlot === -1) return Promise.resolve(null);
                 st.sentResult = true;
-                sendGame({
-                    v: 1,
-                    kind: "result",
-                    game: net.gid,
+                const res = {
                     made: st.made,
                     misses: st.misses,
                     best: st.best,
                     out: st.out ? 1 : 0,
                     surv: Math.max(0, Math.round(elapsed())),
-                }).catch(() => {});
+                };
+                const g = games.get(net.gid);
+                const content = Object.assign({ v: 1, kind: "result" }, res);
+                return sendGame(content, net.gid, endAfter(g, res, false)).catch(() => null);
             }
             function sendScore(force) {
                 if (!net || !st || net.mySlot === -1) return;
@@ -2040,20 +2758,23 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
             function ingest(ev) {
                 if (!ev || ev.type !== EVENT_TYPE) return null;
                 const c = ev.content || {};
-                if (c.v !== 1 || typeof c.game !== "string" || !/^[0-9a-f]{8,32}$/.test(c.game)) return null;
-                const id = ev.event_id || c.game + ":" + c.kind + ":" + ev.sender;
+                // Every event of this type feeds the game DAG (ZamGames.link needs the heads).
+                if (typeof ev.event_id === "string") ZamGames.note(ev);
+                const gid = ZamGames.gameIdOf(ev);
+                if (c.v !== 1 || !isGameId(gid)) return null;
+                const id = ev.event_id || gid + ":" + c.kind + ":" + ev.sender;
                 if (seenEvents.has(id)) return null;
                 seenEvents.add(id);
-                recordEvent(c.game, ev.event_id, ev.sender, c.kind);
-                if (deleted.has(c.game)) return null;
+                recordEvent(gid, ev.event_id, ev.sender, c.kind);
+                if (deleted.has(gid)) return null;
                 const ts = Number(ev.origin_server_ts) || Date.now();
                 const sender = ev.sender;
-                let g = games.get(c.game);
+                let g = games.get(gid);
                 const lt = isInt(c.lt) ? c.lt : 0;
                 if (c.kind === "new") {
                     if (g) return null;
                     g = {
-                        gid: c.game,
+                        gid,
                         creator: sender,
                         players: [sender],
                         lt: new Map([[sender, lt]]),
@@ -2065,13 +2786,13 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                         ts,
                         sfu: sfuOf(c),
                     };
-                    games.set(c.game, g);
+                    games.set(gid, g);
                     return g;
                 }
                 if (c.kind === "start" && !g && Array.isArray(c.players)) {
                     // The round's first event is out of reach: pick it up here.
                     g = {
-                        gid: c.game,
+                        gid,
                         creator: sender,
                         players: [],
                         lt: new Map(),
@@ -2082,9 +2803,13 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                         left: new Set(),
                         ts,
                     };
-                    games.set(c.game, g);
+                    games.set(gid, g);
                 }
-                if (!g) return null;
+                if (!g) {
+                    // Not known yet (an event ahead of its genesis): a later read may bring it back.
+                    seenEvents.delete(id);
+                    return null;
+                }
                 g.ts = Math.max(g.ts, ts);
                 if (c.kind === "join") {
                     if (g.phase !== "lobby") return null;
@@ -2147,18 +2872,53 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
             }
             /** Ranked rows: winners first, then the rest, then whoever never reported. */
             function standings(g) {
-                const rows = g.players.map((u) => ({ u, res: g.results.get(u) || null }));
-                const key = (r) => {
-                    if (!r.res) return [1, 0, 0, 0];
-                    if (g.mode === "survival") return r.res.out ? [2, -r.res.made, r.res.misses, 0] : [0, -r.res.surv, -r.res.made, 0];
-                    return [0, -r.res.made, r.res.misses, 0];
-                };
+                return standingsOf(g, g.results);
+            }
+            function rankKey(g, res) {
+                if (!res) return [1, 0, 0, 0];
+                if (g.mode === "survival") return res.out ? [2, -res.made, res.misses, 0] : [0, -res.surv, -res.made, 0];
+                return [0, -res.made, res.misses, 0];
+            }
+            function standingsOf(g, results) {
+                const rows = g.players.map((u) => ({ u, res: results.get(u) || null }));
                 return rows.sort((a, b) => {
-                    const ka = key(a);
-                    const kb = key(b);
+                    const ka = rankKey(g, a.res);
+                    const kb = rankKey(g, b.res);
                     for (let i = 0; i < 4; i++) if (ka[i] !== kb[i]) return ka[i] - kb[i];
                     return a.u < b.u ? -1 : a.u > b.u ? 1 : 0;
                 });
+            }
+            /**
+             * The result of a round as Zam's game log records it: winners are the chefs at the top
+             * of the standings (none when nobody reported, or when the top is shared: a draw), and
+             * scores are integers (pizzas made; in survival, the seconds survived).
+             */
+            function outcomeOf(g, results) {
+                const rows = standingsOf(g, results);
+                const top = rows[0];
+                const winners = [];
+                if (top && top.res) {
+                    const tk = rankKey(g, top.res).slice(0, 3).join(",");
+                    rows.forEach((r) => {
+                        if (r.res && rankKey(g, r.res).slice(0, 3).join(",") === tk) winners.push(r.u);
+                    });
+                }
+                const scores = {};
+                rows.forEach((r) => {
+                    if (!r.res) return;
+                    scores[r.u] = g.mode === "survival" ? Math.max(0, Math.round(r.res.surv / 1000)) : r.res.made;
+                });
+                return { winners: winners.length === 1 ? winners : [], scores };
+            }
+            /** The `end` field for a game event, when the game is over once that event lands; else undefined. */
+            function endAfter(g, mine, leaving) {
+                if (!g || g.phase !== "play") return undefined;
+                const results = new Map(g.results);
+                if (mine) results.set(me, mine);
+                const left = new Set(g.left);
+                if (leaving) left.add(me);
+                if (!g.players.every((u) => results.has(u) || left.has(u))) return undefined;
+                return outcomeOf(g, results);
             }
             function winnerText(g) {
                 const s = standings(g);
@@ -2185,20 +2945,39 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
             function renderLobby() {
                 const mine = [],
                     open = [],
-                    done = [];
+                    done = [],
+                    liveIn = [],
+                    results = [];
                 const list = Array.from(games.values()).sort((a, b) => b.ts - a.ts);
                 for (const g of list) {
                     const st2 = gameStatus(g);
                     const isMine = g.players.indexOf(me) !== -1;
                     if (st2.done) {
                         if (isMine && g.phase !== "cancelled") done.push(g);
+                        if (g.phase !== "cancelled" && g.results.size) results.push(g);
                     } else if (isMine) mine.push(g);
                     else if (g.phase === "lobby" && g.players.length < MAX_PLAYERS) open.push(g);
-                    else if (g.phase === "play") open.push(g);
+                    else if (g.phase === "play") liveIn.push(g);
                 }
+                // Rounds in progress that this device is not playing: a round waiting for chefs is not live.
+                const live = ZamGames
+                    .liveGames(liveIn.map((g) => ({ gid: g.gid, players: g.players.slice(), ts: g.ts, over: !!ZamGames.over(g.gid) })))
+                    .map((d) => games.get(d.gid))
+                    .filter((g) => !!g);
                 fillList($("my-games"), $("my-empty"), mine);
                 fillList($("open-games"), $("open-empty"), open);
+                fillList($("live-games"), $("live-empty"), live);
                 fillList($("done-games"), $("done-empty"), done.slice(0, 10));
+                renderBoardSection(results);
+            }
+            /** The leaderboard over every finished, non-cancelled round with a result this device knows. */
+            function renderBoardSection(results) {
+                const rows = results.map((g) => ({ players: g.players.slice(), winners: outcomeOf(g, g.results).winners, ts: g.ts }));
+                ZamGames.renderLeaderboard($("leaderboard"), ZamGames.leaderboard(rows), nameOf, avatarOf);
+            }
+            /** Rows show no avatar image: the widget has no avatar cache of its own. */
+            function avatarOf() {
+                return null;
             }
             // Until the room's games have been read, an empty list says it is searching.
             let lobbySearching = true;
@@ -2269,6 +3048,8 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
             const seenLive = new Set();
             const tdSeen = new Set(); // users heard from over to-device
             const slowUsers = new Set(); // users who asked for room events
+            const lossyAt = new Map(); // user -> when a lossy message last went to them over to-device or the room
+            const LOSSY_GAP_MS = 1000;
             const lk = { room: null, state: "off", gid: null, mid: null, users: new Map(), ids: new Map(), who: new Map() };
             function canTd() {
                 return ZamWidget.hasCapability(CAP_TD_SEND);
@@ -2305,12 +3086,22 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 const td = [];
                 let room = false,
                     viaLk = false;
+                const now = performance.now();
                 for (const u of targets) {
                     if (u === me) continue;
                     const p = pathTo(u);
-                    if (p === "lk") viaLk = true;
-                    else if (lossy) continue;
-                    else if (p === "td") td.push(u);
+                    if (p === "lk") {
+                        viaLk = true;
+                        continue;
+                    }
+                    // Lossy messages (station snapshots) have no LiveKit path here: they go over
+                    // to-device or the room, at most one per second per recipient.
+                    if (lossy) {
+                        const last = lossyAt.get(u);
+                        if (last !== undefined && now - last < LOSSY_GAP_MS) continue;
+                        lossyAt.set(u, now);
+                    }
+                    if (p === "td") td.push(u);
                     else if (to || net.g.players.indexOf(u) !== -1) room = true; // watchers get no room events
                 }
                 if (viaLk && lk.room) {
@@ -2528,7 +3319,27 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
             // ---- Netcode -------------------------------------------------------------------------
             // net: the live round on screen, or null. spect: what a spectator is watching.
             let net = null;
-            const spect = { user: null, data: null, at: 0 };
+            const spect = { user: null, data: null, at: 0, askedAt: 0 };
+            /**
+             * What the spectator view says about the chef it watches: connecting until the first
+             * snapshot, the result once the station has ended, waiting when snapshots stop, else live.
+             */
+            function watchStatus() {
+                if (!spect.user) return "";
+                const who = nameOf(spect.user);
+                if (!spect.data) {
+                    const waited = performance.now() - spect.askedAt;
+                    return waited > 6000 ? "Still connecting to " + who + "'s counter (no direct link yet)..." : "Connecting to " + who + "'s counter...";
+                }
+                if (spect.data.end) {
+                    return who + " finished: " + spect.data.made + " pizzas, " + spect.data.misses + " mistakes" + (spect.data.out ? " (fired)" : "") + ".";
+                }
+                if (performance.now() - spect.at > 2500) return "Waiting for " + who + "'s counter...";
+                return "Watching " + who + ": " + spect.data.made + " pizzas, " + spect.data.misses + " mistakes";
+            }
+            function sentence(s) {
+                return /[.!?]$/.test(s) ? s : s + ".";
+            }
             const watchers = new Map(); // user -> last heard (liveSend targets)
             function isWatching() {
                 if (!net) return false;
@@ -2547,6 +3358,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     heard: new Map(),
                     watchersOfMe: new Map(),
                     lastSnap: 0,
+                    lastWatch: 0,
                     lastBeat: 0,
                     lastScore: 0,
                     lastRoomScore: 0,
@@ -2589,6 +3401,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
             function validSnap(msg) {
                 if (![msg.made, msg.misses, msg.lvl, msg.out, msg.el].every(isInt)) return null;
                 if (msg.made < 0 || msg.made > 999 || msg.misses < 0 || msg.misses > 99 || msg.out !== 0 && msg.out !== 1 || msg.el < 0 || msg.el > 7200000) return null;
+                if (msg.end !== undefined && msg.end !== 0 && msg.end !== 1) return null;
                 if (!Array.isArray(msg.q) || msg.q.length % 18 !== 0 || msg.q.length / 18 > MAX_TICKETS) return null;
                 if (!msg.q.every(isInt)) return null;
                 for (let o = 0; o < msg.q.length; o += 18) {
@@ -2611,7 +3424,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     for (let k = 0; k < 4; k++) if (msg.q[o + 11 + k] < 0 || msg.q[o + 11 + k] > 9) return null;
                     if (filled !== 0 && filled !== 1) return null;
                 }
-                return { made: msg.made, misses: msg.misses, lvl: msg.lvl, out: msg.out, el: msg.el, q: msg.q };
+                return { made: msg.made, misses: msg.misses, lvl: msg.lvl, out: msg.out, el: msg.el, q: msg.q, end: msg.end === 1 };
             }
             function snapMsg(to) {
                 const q = [];
@@ -2626,13 +3439,15 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     else q.push(-2, 0, 0, 0, 0, 0, 0, 0, 0);
                     q.push(t && t.filled ? 1 : 0);
                 }
-                return { k: "snap", to, made: st.made, misses: st.misses, lvl: levelOf(st, el), out: st.out ? 1 : 0, el, q };
+                return { k: "snap", to, made: st.made, misses: st.misses, lvl: levelOf(st, el), out: st.out ? 1 : 0, el, q, end: st.ended ? 1 : 0 };
             }
             function onLive(msg, sender, via) {
                 if (!net) return;
                 const g = net.g;
                 watchers.set(sender, Date.now());
                 net.heard.set(sender, Date.now());
+                // Any message from a spectator renews their watch lease (they also re-send `watch`).
+                if (net.watchersOfMe.has(sender)) net.watchersOfMe.set(sender, Date.now());
                 switch (msg.k) {
                     case "hi":
                         return;
@@ -2681,8 +3496,15 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     if (!st.ended && el >= endMs) endStation();
                     else stationStep(el);
                 }
-                // Station snapshots for whoever is watching this chef.
-                if (playing && net.watchersOfMe.size && now - net.lastSnap > 300 && st && !st.ended) {
+                // Keep the watch request alive while this device watches a chef (the chef drops a
+                // spectator that has been silent for six seconds).
+                if (spect.user && spect.user !== me && now - net.lastWatch > 2000) {
+                    net.lastWatch = now;
+                    liveSend({ k: "watch", target: spect.user }, spect.user);
+                }
+                // Station snapshots for whoever is watching this chef: about 3 a second while the
+                // station runs, then one every 2 s after it ends so spectators still see the result.
+                if (playing && net.watchersOfMe.size && st && now - net.lastSnap > (st.ended ? 2000 : 300)) {
                     net.lastSnap = now;
                     for (const [u] of net.watchersOfMe) liveSend(snapMsg(u), u, true);
                 }
@@ -4003,12 +4825,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     ctx.fill();
                     ctx.fillStyle = "#fff";
                     ctx.font = "700 13px 'Segoe UI', system-ui, sans-serif";
-                    const stale = performance.now() - spect.at > 2500;
-                    ctx.fillText(
-                        stale || !spect.data ? "Waiting for " + nameOf(spect.user) + "'s counter..." : "Watching " + nameOf(spect.user) + ": " + spect.data.made + " pizzas, " + spect.data.misses + " mistakes",
-                        W / 2,
-                        153,
-                    );
+                    ctx.fillText(watchStatus(), W / 2, 153);
                 }
                 ctx.textAlign = "left";
                 if (DEBUG && st) {
@@ -4160,6 +4977,26 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
             function current() {
                 return view.gid ? games.get(view.gid) : null;
             }
+            // v2 rounds read whole (genesis, relations, gaps), once per device; in flight reads are shared.
+            const roundRead = new Set();
+            const roundReads = new Map();
+            function readRound(gid) {
+                if (roundRead.has(gid)) return Promise.resolve([]);
+                if (roundReads.has(gid)) return roundReads.get(gid);
+                const p = ZamGames.readGame(gid)
+                    .then((evs) => {
+                        evs.forEach((ev) => ingest(ev));
+                        roundRead.add(gid);
+                        roundReads.delete(gid);
+                        return evs;
+                    })
+                    .catch((err) => {
+                        roundReads.delete(gid);
+                        throw err;
+                    });
+                roundReads.set(gid, p);
+                return p;
+            }
             function openGame(gid) {
                 const g = games.get(gid);
                 if (!g) return;
@@ -4179,6 +5016,18 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 resize();
                 syncNet();
                 renderAll();
+                // The events of this round may be incomplete (found from a later event only): read it whole.
+                if (ZamGames.isV2Id(gid) && !roundRead.has(gid)) {
+                    const bar = ZamGames.loadingBar($("game"));
+                    bar.set("Loading the round...");
+                    readRound(gid)
+                        .then(() => {
+                            if (view.gid === gid) renderAll();
+                            renderLobby();
+                        })
+                        .catch(() => showLobbyNote("Could not load every event of that round.", true))
+                        .then(() => bar.set(null));
+                }
             }
             function closeGame() {
                 Sfx.cancel();
@@ -4245,7 +5094,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 else if (g.phase === "done") text = "Round over: " + winnerText(g) + ".";
                 else if (!net) text = "Finding the others...";
                 else if (isWatching() || net.mySlot === -1)
-                    text = spect.user ? "Watching " + nameOf(spect.user) + ". Click another chef on the board to switch." : "Click a chef on the board to watch their counter.";
+                    text = spect.user ? sentence(watchStatus()) + " Click another chef on the board to switch." : "Click a chef on the board to watch their counter.";
                 else if (st && st.out) text = "Fired! " + st.made + " pizzas. Click a chef on the board to watch.";
                 else if (st && st.ended) text = "Shift over. Waiting for the results.";
                 else if (elapsed() < 0) text = "Get ready...";
@@ -4359,6 +5208,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 spect.user = u;
                 spect.data = null;
                 spect.at = 0;
+                spect.askedAt = performance.now();
                 renderBoard();
                 renderHud();
             }
@@ -4465,11 +5315,18 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 }, 2600);
                 hudAt = performance.now() + 2400;
             }
-            async function sendGame(content) {
+            /**
+             * Sends one game event. `gid` null: a new round, sent as its genesis (its id is the
+             * event id the send returns). Otherwise the event is linked to the round's heads,
+             * with `end` when the event ends the round. Resolves to the game, or null.
+             */
+            async function sendGame(content, gid, end) {
                 if (!content["m.mentions"]) content["m.mentions"] = {};
-                const ev = { type: EVENT_TYPE, sender: me, content, origin_server_ts: Date.now() };
-                const r = await ZamWidget.sendEvent(EVENT_TYPE, content);
-                ev.event_id = r && r.event_id;
+                const body = gid === null ? ZamGames.genesis(content) : ZamGames.link(gid, content, end);
+                const r = await ZamWidget.sendEvent(EVENT_TYPE, body);
+                const id = r && typeof r.event_id === "string" ? r.event_id : null;
+                if (gid === null && !isGameId(id)) throw new Error("no event id for the new round");
+                const ev = { type: EVENT_TYPE, sender: me, content: body, origin_server_ts: Date.now(), event_id: id || undefined };
                 const g = ingest(ev);
                 if (g) {
                     if (pendingLaunch === g.gid) launch(g.gid);
@@ -4485,15 +5342,19 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 }
                 const mode = $("mode").value === "survival" ? "survival" : "round";
                 const secs = mode === "round" ? clampSecs(parseInt($("secs").value, 10) || 180) : 0;
-                const gid = newId();
+                let g = null;
                 try {
-                    await sendGame(Object.assign({ v: 1, kind: "new", game: gid, lt: myLt(), mode, secs }, await ownSfuFields()));
+                    g = await sendGame(Object.assign({ v: 1, kind: "new", lt: myLt(), mode, secs }, await ownSfuFields()), null);
                 } catch (e) {
+                    g = null;
+                }
+                if (!g) {
                     showLobbyNote("Could not start a round in this room.", true);
                     return null;
                 }
-                if ($("post-invite").checked) postInvite(gid, invitees || [], mode, secs).catch(() => {});
-                return gid;
+                // The invite needs the round's id, so it goes out only once the genesis is sent.
+                if ($("post-invite").checked) postInvite(g.gid, invitees || [], mode, secs).catch(() => {});
+                return g.gid;
             }
             $("new-game").addEventListener("click", async () => {
                 $("new-game").disabled = true;
@@ -4513,9 +5374,9 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 if (!g) return;
                 $("join").disabled = true;
                 try {
-                    const content = { v: 1, kind: "join", game: g.gid, lt: myLt() };
+                    const content = { v: 1, kind: "join", lt: myLt() };
                     addMention(content, [g.creator], nameOf(me) + " joined your Pizza Panic round.");
-                    await sendGame(content);
+                    await sendGame(content, g.gid);
                 } catch (e) {
                     flash("Could not join this round.");
                 }
@@ -4530,7 +5391,6 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     const content = {
                         v: 1,
                         kind: "start",
-                        game: g.gid,
                         players: g.players.slice(),
                         lt: g.players.map((u) => g.lt.get(u) || 0),
                         mode: g.mode,
@@ -4539,7 +5399,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     };
                     if (g.sfu) Object.assign(content, { sfu: g.sfu.url, sfu_server: g.sfu.server });
                     addMention(content, g.players, "The Pizza Panic round has started. Open the widget to play.");
-                    await sendGame(content);
+                    await sendGame(content, g.gid);
                     renderAll();
                 } catch (e) {
                     flash("Could not start the round.");
@@ -4559,9 +5419,10 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     return;
                 }
                 view.leaveArmed = false;
-                if (net && net.mySlot !== -1 && net.g.phase === "play" && st && !st.sentResult) sendResult();
+                // The result goes first, so the leave event knows the standings it may end.
+                if (net && net.mySlot !== -1 && net.g.phase === "play" && st && !st.sentResult) await sendResult();
                 try {
-                    await sendGame({ v: 1, kind: "leave", game: g.gid });
+                    await sendGame({ v: 1, kind: "leave" }, g.gid, endAfter(g, null, true));
                 } catch (e) {
                     flash("Could not reach the room.");
                     return;
@@ -4587,7 +5448,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                 if (!g || g.creator !== me || g.mode !== "round" || g.phase !== "play") return;
                 $("end").disabled = true;
                 try {
-                    await sendGame({ v: 1, kind: "end", game: g.gid });
+                    await sendGame({ v: 1, kind: "end" }, g.gid);
                     flash("Wrapping up the round early.");
                 } catch (e) {
                     flash("Could not end the round.");
@@ -4598,7 +5459,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
             // ---- Deleting a round -------------------------------------------------------------------
             // The round's creator redacts their own events of it (and the invite card) with a
             // reason naming the round. Every device drops a round once its creator does that.
-            const DELETE_RE = /^Deleted Pizza Panic round ([0-9a-f]{8,32})$/;
+            const DELETE_RE = /^Deleted Pizza Panic round (\$[A-Za-z0-9_\-+\/=.:]{4,255}|[0-9a-f]{8,32})$/;
             function ingestRedaction(ev) {
                 if (!ev || ev.type !== "m.room.redaction") return;
                 const c = ev.content || {};
@@ -4823,14 +5684,28 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                     const o = JSON.parse(raw);
                     if (o && typeof o.game === "string") return o.game;
                 } catch (_) {}
-                return /^[0-9a-f]{8,32}$/.test(raw) ? raw : null;
+                return isGameId(raw) ? raw : null;
             }
             function launch(gid) {
                 if (!gid) return;
                 if (games.has(gid)) {
                     pendingLaunch = null;
                     openGame(gid);
-                } else pendingLaunch = gid;
+                    return;
+                }
+                pendingLaunch = gid;
+                // A v2 round this device has not seen yet: read it whole, then open it.
+                if (ZamGames.isV2Id(gid)) {
+                    readRound(gid)
+                        .then(() => {
+                            if (pendingLaunch === gid && games.has(gid)) {
+                                pendingLaunch = null;
+                                openGame(gid);
+                            }
+                            renderLobby();
+                        })
+                        .catch(() => showLobbyNote("Could not open that round.", true));
+                }
             }
             window.addEventListener("message", (ev) => {
                 if (ev.source !== window.parent) return;
@@ -4889,45 +5764,37 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                         })
                         .catch(() => {});
                 }
-                // A quick read of the newest few events runs alongside the full read below and
-                // fills the lobby at once; the full read then adds the older games. From the quick
-                // read only games that start inside it are taken: an older game's later events
-                // alone would build it from the middle.
-                ZamWidget.readEvents(EVENT_TYPE, 100)
-                    .then((events) => {
-                        if (!lobbySearching) return;
-                        const whole = new Set();
-                        for (const ev of events) {
-                            const c = ev && ev.content;
-                            if (c && c.kind === "new" && typeof c.game === "string") whole.add(c.game);
-                        }
-                        if (whole.size === 0) return;
-                        events
-                            .filter((ev) => whole.has(ev.content && ev.content.game))
-                            .sort((a, b) => (Number(a.origin_server_ts) || 0) - (Number(b.origin_server_ts) || 0))
-                            .forEach((ev) => ingest(ev, false));
-                        renderLobby();
-                    })
-                    .catch(() => {
-                        /* the full read reports failures */
-                    });
-                // The games read is what the lobby waits for. The redactions are read at the same
-                // time and applied after the games, so a deleted game never stays listed.
-                const gamesRead = ZamWidget.readEvents(EVENT_TYPE, 600)
-                    .then((events) => {
-                        events
-                            .slice()
-                            .sort((a, b) => (Number(a.origin_server_ts) || 0) - (Number(b.origin_server_ts) || 0))
-                            .forEach((ev) => ingest(ev));
-                    })
-                    .catch(() => showLobbyNote("Could not load the rounds in this room.", true))
-                    .then(() => {
-                        // The host answers once its search of the room is over, so only now may an empty list say there are no games.
-                        lobbySearching = false;
-                        renderLobby();
-                    });
+                // The lobby bar says what is loading: quick and games first, then the older history.
+                const lobbyBar = ZamGames.loadingBar($("lobby"));
+                let quickOk = false;
+                let historyOk = false;
+                // The redactions are read at the same time and applied after the games, so a deleted
+                // game never stays listed.
                 const redsRead = ZamWidget.readEvents("m.room.redaction", 400).catch(() => []);
-                await gamesRead;
+                await ZamGames.loadRoom({
+                    quickLimit: 100,
+                    fullLimit: 600,
+                    onEvents(events, phase) {
+                        if (phase === "quick") quickOk = true;
+                        if (phase === "history") historyOk = true;
+                        events.forEach((ev) => {
+                            if (phase === "games") {
+                                const gid = ZamGames.gameIdOf(ev);
+                                if (gid) roundRead.add(gid);
+                            }
+                            ingest(ev);
+                        });
+                        renderLobby();
+                    },
+                    onPhase(p) {
+                        if (p === "quick" || p === "games") lobbyBar.set("Loading games...");
+                        else if (p === "history") lobbyBar.set("Loading older games...");
+                        else if (p === "done") lobbyBar.set(null);
+                    },
+                });
+                // The host answers once its search of the room is over, so only now may an empty list say there are no games.
+                lobbySearching = false;
+                if (!quickOk && !historyOk) showLobbyNote("Could not load the rounds in this room.", true);
                 const reds = await redsRead;
                 reds
                     .slice()
