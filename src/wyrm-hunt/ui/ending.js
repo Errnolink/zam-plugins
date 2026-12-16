@@ -6,7 +6,7 @@ import { nameOf } from "./members.js";
 import { isDone, seatOf } from "./room.js";
 import { me, ui, view } from "./state.js";
 
-export const ENDING_DELAY = 3200; // ms between the winning move's scene starting on the board and the result
+export const ENDING_DELAY = 4000; // ms between the winning move's scene starting on the board and the result
 let endingTimer = 0;
 
 /** Shows the result of the open game once its closing scene has played; hides it otherwise. */
