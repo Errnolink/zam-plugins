@@ -91,7 +91,7 @@ var SLOT_LABELS = {
 var SLOT_HINTS = {
   avatarDecoration: "Overlays your avatar in member lists, timelines, and profiles. Square transparent PNG, GIF, WebP, AVIF, or JPEG XL.",
   profileEffect: "Animated overlay across your profile card. Transparent PNG, GIF, WebP, AVIF, or JPEG XL.",
-  frameTop: "Art above your profile card, like Discord's frog pond frames.",
+  frameTop: "Art above your profile card.",
   frameBottom: "Art below your profile card.",
   nameplate: "Background for your rows in member lists and DMs. Image or looping WebM."
 };
@@ -552,7 +552,7 @@ function mountForm(zam, store, place, parent) {
     h(
       "p",
       "zam-pd-note",
-      "Discord-style flair for your avatar, profile card, and member rows. Uploads go to your homeserver's media store; people running this plugin see them on servers with extended profiles, and your own decorations sync to your devices."
+      "Flair for your avatar, profile card, and member rows. Uploads go to your homeserver's media store; people running this plugin see them on servers with extended profiles, and your own decorations sync to your devices."
     )
   );
   const objectUrls = [];
@@ -1752,7 +1752,7 @@ function paintPreview2(thumbs, note, count, userId, decorations, store) {
 }
 function ctxNote(userId, has) {
   void userId;
-  return has ? "Equipped Discord-style flair, rendered by this plugin." : "Nothing equipped. Upload flair in Settings \u2192 Account \u2192 Profile decorations.";
+  return has ? "Equipped flair, rendered by this plugin." : "Nothing equipped. Upload flair in Settings \u2192 Account \u2192 Profile decorations.";
 }
 function clearDressing(cleanups) {
   for (const cleanup of cleanups.splice(0)) {
@@ -2159,9 +2159,8 @@ var PROFILE_DECORATIONS_CSS = `
     pointer-events: none;
 }
 /* Frames hug the card edge by default; dressCard replaces that with
-   Discord's design-grid compositing (see the FRAME_OVERFLOW_* constants)
-   whenever the card width is known, so the art lands exactly like the
-   reference. */
+   design-grid compositing (see the FRAME_OVERFLOW_* constants) whenever
+   the card width is known. */
 .zam-pd-frame--top {
     bottom: 100%;
     transform: translateX(-50%);

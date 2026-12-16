@@ -1,9 +1,9 @@
 # Profile Decorations
 
-Discord-style profile flair for Zam: upload an **avatar decoration**, an
+Profile flair for Zam: upload an **avatar decoration**, an
 animated **profile effect**, top/bottom **profile frames**, and a **nameplate**
 from new upload fields in **Settings → Account → Profile decorations**, and
-the plugin renders them where Discord puts them.
+the plugin renders them on your avatar, profile card, and rows.
 
 | Flair                | Where it shows                                                                                                               |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -55,9 +55,9 @@ after that.
 ## Limits
 
 - Nameplates dress member-list rows, DM rows, and the bottom-left account
-  panel; like Discord's visual row order, assistive tech may still follow
-  Zam's underlying DOM order.
-- Video nameplates loop muted, like Discord's animated plates.
+  panel; assistive tech may still follow Zam's underlying DOM order rather
+  than the visual one.
+- Video nameplates loop muted.
 - Profile frames are desktop-popout art: in the mobile bottom-sheet layout
   they stay off, since there are no card edges for them to wrap.
 - Avatars inside message link embeds and read-receipt clusters are left
