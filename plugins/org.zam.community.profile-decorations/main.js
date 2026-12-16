@@ -167,6 +167,8 @@ var POSTER_MAX_PX = 416;
 // more pixels than avatar stills.
 var VIDEO_POSTER_MAX_PX = 1024;
 var VIDEO_POSTER_TIMEOUT_MS = 15e3;
+// How long to keep polling for our own set after load (see reloadOwn).
+var OWN_POLL_MS = 12e4;
 function unsafeClientOf(zam) {
   try {
     const client = zam.unsafe.getClient();
@@ -1939,6 +1941,7 @@ function installOverlays(zam, store) {
     if (disposed) return;
     try {
       store.syncAccount();
+      store.loadOwn();
     } catch {
     }
     for (const [img, userId] of avatars) {
@@ -2108,6 +2111,67 @@ function installOverlays(zam, store) {
     }),
     zam.events.on("room-enter", schedule)
   );
+  // On mobile Zam's "sync" event can fire before the account data carrying
+  // our own set has landed (or not again for a long while), which left our
+  // own flair blank until something else repainted. Also reload it on the
+  // SDK's account data event, when the app returns to the foreground, and
+  // on a short poll until it shows up.
+  const reloadOwn = () => {
+    if (disposed) return;
+    try {
+      store.syncAccount();
+      store.loadOwn();
+    } catch {
+    }
+  };
+  try {
+    const client = unsafeClientOf(zam);
+    if (client && typeof client.on === "function") {
+      const onAccountData = (event) => {
+        try {
+          if (event?.getType?.() !== ACCOUNT_DATA_KEY) return;
+        } catch {
+          return;
+        }
+        reloadOwn();
+      };
+      client.on("accountData", onAccountData);
+      disposables.push({
+        dispose() {
+          try {
+            client.removeListener?.("accountData", onAccountData);
+          } catch {
+          }
+        }
+      });
+    }
+  } catch {
+  }
+  try {
+    const onVisible = () => {
+      if (!document.hidden) reloadOwn();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    disposables.push({
+      dispose() {
+        document.removeEventListener("visibilitychange", onVisible);
+      }
+    });
+  } catch {
+  }
+  {
+    const started = Date.now();
+    const poll = window.setInterval(() => {
+      reloadOwn();
+      const loaded = Object.keys(store.getOwn()).length > 0;
+      if (loaded || Date.now() - started > OWN_POLL_MS) window.clearInterval(poll);
+    }, 3e3);
+    disposables.push({
+      dispose() {
+        window.clearInterval(poll);
+      }
+    });
+  }
   try {
     const onResize = () => schedule();
     window.addEventListener("resize", onResize);
