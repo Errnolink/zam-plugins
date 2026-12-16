@@ -163,6 +163,10 @@ function isVideoValue(value) {
 var OTHERS_TTL_MS = 10 * 60 * 1e3;
 /** Longest side of a hover-to-animate still; avatars show at most 160 px x 2. */
 var POSTER_MAX_PX = 416;
+// Video nameplate stills span a whole row or the account panel, so they keep
+// more pixels than avatar stills.
+var VIDEO_POSTER_MAX_PX = 1024;
+var VIDEO_POSTER_TIMEOUT_MS = 15e3;
 function unsafeClientOf(zam) {
   try {
     const client = zam.unsafe.getClient();
@@ -526,6 +530,74 @@ var DecorationStore = class {
       canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
       return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
     }).then((blob) => done(blob ? URL.createObjectURL(blob) : null), () => done(null));
+    return null;
+  }
+  /**
+   * A still of a video's first frame (a PNG blob: URL), used as the poster of
+   * video nameplates. Mobile WebViews neither autoplay nor preload them, so
+   * without it nothing is drawn until the row is tapped. The file is fetched
+   * and decoded off-screen (a blob: source loads without a user gesture).
+   * Null while it is being made or when it can't be (the store notifies when
+   * it is ready).
+   */
+  videoPosterUrl(mxc) {
+    const src = this.httpUrl(mxc);
+    if (!src) return null;
+    const key = `video:${src}`;
+    let poster = this.posters.get(key);
+    if (poster) return poster.url;
+    poster = { url: null, failed: false };
+    this.posters.set(key, poster);
+    const done = (url) => {
+      if (this.posters.get(key) !== poster) {
+        if (url) URL.revokeObjectURL(url);
+        return;
+      }
+      if (url) poster.url = url;
+      else poster.failed = true;
+      if (url) this.emit();
+    };
+    fetch(src).then((res) => res.ok ? res.blob() : null).then((blob) => {
+      if (!blob) return null;
+      const source = URL.createObjectURL(blob);
+      const video = document.createElement("video");
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = "auto";
+      return new Promise((resolve) => {
+        let settled = false;
+        const finish = (result) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          video.removeAttribute("src");
+          try {
+            video.load();
+          } catch {
+          }
+          URL.revokeObjectURL(source);
+          resolve(result);
+        };
+        const timer = setTimeout(() => finish(null), VIDEO_POSTER_TIMEOUT_MS);
+        video.addEventListener("error", () => finish(null), { once: true });
+        video.addEventListener("loadeddata", () => {
+          try {
+            const w = video.videoWidth, h3 = video.videoHeight;
+            if (!w || !h3) return finish(null);
+            const scale = Math.min(1, VIDEO_POSTER_MAX_PX / Math.max(w, h3));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(w * scale));
+            canvas.height = Math.max(1, Math.round(h3 * scale));
+            canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+            canvas.toBlob((png) => finish(png), "image/png");
+          } catch {
+            finish(null);
+          }
+        }, { once: true });
+        video.src = source;
+        video.load();
+      });
+    }).then((png) => done(png ? URL.createObjectURL(png) : null), () => done(null));
     return null;
   }
   /**
@@ -1704,8 +1776,10 @@ function installOverlays(zam, store) {
         unliftRowChildren(row);
         return;
       }
+      const still = store.videoPosterUrl(video.mxc) ?? BLANK_POSTER;
       if (existing instanceof HTMLVideoElement) {
         if (existing.getAttribute("src") !== url) existing.src = url;
+        if (existing.getAttribute("poster") !== still) existing.poster = still;
         liftRowChildren(row, existing);
         return;
       }
@@ -1714,7 +1788,7 @@ function installOverlays(zam, store) {
         disarmVideoHover(row);
       }
       const node = document.createElement("video");
-      node.poster = BLANK_POSTER;
+      node.poster = still;
       node.setAttribute("data-pd-nameplate-video", "yes");
       node.className = "zam-pd-nameplate-video";
       node.src = url;
