@@ -7,8 +7,8 @@ import { fireReactions } from "./fire.js";
 import { DWARF_IDLE, buildDragon, buildNet, miniBase, mouthTip, DWARF_HEIGHT } from "./models.js";
 import { bakeClip } from "../anim/bake.js";
 import {
-    BITE_CONTACT, BITE_FROM_REAR, BITE_RELEASE, BREATHE_FIRE, BREATHE_FROM_INHALE, BREATHE_SLAM, CLIP_START_AFTER, DRAGON_CLIPS, FALL_IMPACT, FALL_TIME, FLY_BEAT, FLY_DOWN,
-    LAND_SETTLED, LAND_SINK, LAND_TOUCHDOWN, ROAR_END, ROAR_SLAM, TAKEOFF_LAUNCH, TAKEOFF_RISE, TAKEOFF_TIME, biteThrash,
+    BITE_CONTACT, BITE_FROM_REAR, BITE_RELEASE, BREATHE_FIRE, BREATHE_FROM_INHALE, BREATHE_SLAM, CLIP_START_AFTER, DRAGON_CLIPS, FALL_HEAD_DOWN, FALL_IMPACT, FALL_TIME, FLY_BEAT,
+    FLY_DOWN, LAND_SETTLED, LAND_SINK, LAND_TOUCHDOWN, ROAR_END, ROAR_SLAM, TAKEOFF_LAUNCH, TAKEOFF_RISE, TAKEOFF_TIME, biteThrash,
 } from "../anim/dragon-clips.js";
 import { dragonStates } from "../anim/dragon-states.js";
 
@@ -268,7 +268,7 @@ export const dragonMethods = {
             }
         }
 
-        // a shake, with a red flash when wounded
+        // a heavy knock, with a red flash when wounded
         if (D.hurt > 0) {
             D.hurt = Math.max(0, D.hurt - dt);
             // a deep red glow, not so bright that the whole dragon turns orange
@@ -276,7 +276,10 @@ export const dragonMethods = {
             for (const mat of D.materials)
                 if (mat.name !== "Yellow")
                     mat.emissive.setRGB(glow, glow * 0.05, 0);
-            D.model.position.x = Math.sin(t * 60) * 0.04 * D.hurt;
+            // the blow knocks the whole body back, it rebounds once and settles as D.hurt dies away
+            const knock = 0.1 * D.hurt * Math.sin(((t - D.hurtAt) * Math.PI * 2) / 0.5);
+            D.model.position.x = -Math.sin(D.yaw) * knock;
+            D.model.position.z = -Math.cos(D.yaw) * knock;
         }
 
         if (D.fall > 0) {
@@ -324,9 +327,10 @@ export const dragonMethods = {
     },
 
     /**
-     * The dragon's death, on its own clock D.fall (seconds): the fall clip roars one last
-     * time and topples it onto its side; here dust flies where it hits the ground
-     * (FALL_IMPACT) and the glow fades from its eyes.
+     * The dragon's death, on its own clock D.fall (seconds): the fall clip thrashes, drops it
+     * onto its belly and curls it up; here dust bursts up around it where it hits the ground
+     * (FALL_IMPACT), and again where its head comes down a beat later, and the glow fades
+     * from its eyes as it curls up, going out with its last breath.
      */
     dragonFall(dt) {
         const D = this.dragon;
@@ -335,13 +339,18 @@ export const dragonMethods = {
         const s = D.fall;
         D.dimmed = true;
         for (const mat of D.materials)
-            if (mat.name === "Yellow") mat.emissiveIntensity = 1.4 * (1 - smooth((s - FALL_IMPACT) / 1.1)) + 0.05;
+            if (mat.name === "Yellow") mat.emissiveIntensity = 1.4 * (1 - smooth((s - FALL_IMPACT) / 1.6)) + 0.05;
 
         if (before < FALL_IMPACT && s >= FALL_IMPACT) {
-            // dust where the body hits the ground, on its left, the side it falls to
-            const side = new THREE.Vector3(Math.cos(D.yaw), 0, -Math.sin(D.yaw));
-            const at = D.figure.position.clone().addScaledVector(side, 0.2).setY(0.15);
-            this.sparkBurst(at, null, { color: "#9a8466", count: 40, speed: 2.2, size: 0.55, life: 1.6, dust: true });
+            // dust all round the body where it slams down on its belly, thickest under the chest
+            const forward = new THREE.Vector3(Math.sin(D.yaw), 0, Math.cos(D.yaw));
+            const at = D.figure.position.clone().addScaledVector(forward, 0.15).setY(0.15);
+            this.sparkBurst(at, null, { color: "#9a8466", count: 48, speed: 2.4, size: 0.6, life: 1.7, dust: true });
+        }
+        if (before < FALL_HEAD_DOWN && s >= FALL_HEAD_DOWN) {
+            // a smaller puff where the head hits the ground, a beat after the body
+            const at = mouthTip(D.bones).setY(0.12);
+            this.sparkBurst(at, null, { color: "#9a8466", count: 18, speed: 1.4, size: 0.4, life: 1.2, dust: true });
         }
     },
 
@@ -522,9 +531,10 @@ export const dragonMethods = {
         return last;
     },
 
-    /** The dragon shakes; `wounded` adds a red flash, kept for blows that wound it. */
+    /** The dragon is knocked back by a blow and rebounds (see animateDragon); `wounded` adds a red flash and the hurt clip, kept for blows that wound it. */
     dragonFlinch(strength, wounded = true) {
         this.dragon.hurt = 0.6 * strength;
+        this.dragon.hurtAt = this.time;
         this.dragon.hurtRed = wounded;
         if (wounded) this.dragon.states.send("hurt");
     },
