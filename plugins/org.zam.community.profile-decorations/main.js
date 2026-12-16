@@ -2641,8 +2641,14 @@ var PROFILE_DECORATIONS_CSS = `
    are unset because Tailwind's preflight clamps images to 100% of their
    container, which would shrink the overhang back to the avatar footprint
    while the measured left/top still assume the full size (a left shift). */
+/* 0x0 until placeAvatarOverlay sizes it (inline) on the next frame: a new
+   overlay would otherwise paint once at the image's natural size, which is
+   what flashed a giant decoration over the window when a message started a
+   new group. */
 .zam-pd-avatar {
     position: absolute;
+    width: 0;
+    height: 0;
     max-width: none;
     max-height: none;
     object-fit: contain;
