@@ -18,7 +18,8 @@ sessions field) previewing that user's equipped flair.
 
 Outside the profile card, animated avatar decorations and video nameplates
 rest on their first frame and play only while you hover that row or message.
-On the profile card they always play.
+On the profile card they always play. To have them play everywhere, all the
+time, turn on **Always animate** in the plugin's settings.
 
 ## Uploading
 

@@ -1171,6 +1171,15 @@ function placeAvatarOverlay(overlay, box, anchor, scale = AVATAR_DECOR_SCALE) {
 }
 function installOverlays(zam, store) {
   let disposed = false;
+  // The "Always animate" plugin setting: decorations and video nameplates
+  // play all the time instead of only while their row is hovered.
+  const alwaysAnimate = () => {
+    try {
+      return zam.settings?.get?.(ALWAYS_ANIMATE_KEY, false) === true;
+    } catch {
+      return false;
+    }
+  };
   let frame = null;
   const disposables = [];
   const avatars = /* @__PURE__ */ new Map();
@@ -1297,6 +1306,7 @@ function installOverlays(zam, store) {
     } catch {
       return;
     }
+    if (alwaysAnimate()) animate = true;
     for (const overlay of overlays) {
       const next = animate ? overlay.dataset.pdAnim : overlay.dataset.pdPoster;
       if (next && overlay.getAttribute("src") !== next) overlay.src = next;
@@ -1348,7 +1358,7 @@ function installOverlays(zam, store) {
     // Like Discord, a decoration outside the profile card rests on its first
     // frame and animates only while its row or message is hovered.
     const hoverEl = anchor ? hoverTargetOf(img, anchor) : null;
-    const hovered = hoverEl && url ? hoverArmedAvatar(hoverEl) : false;
+    const hovered = hoverEl && url ? hoverArmedAvatar(hoverEl) || alwaysAnimate() : false;
     const poster = deco && url && !hovered ? store.posterUrl(deco.mxc, deco.mime) : url;
     if (!box || !anchor || !url || !poster) {
       if (existing) existing.remove();
@@ -1400,24 +1410,38 @@ function installOverlays(zam, store) {
       void video.play().catch(() => {
       });
     };
-    const pause = () => {
+    const stop = () => {
       try {
         video.pause();
       } catch {
       }
     };
+    const pause = () => {
+      if (!alwaysAnimate()) stop();
+    };
+    // Plays or pauses to match the setting and the pointer right now.
+    const sync = () => {
+      let on = alwaysAnimate();
+      if (!on) {
+        try {
+          on = row.matches(":hover");
+        } catch {
+        }
+      }
+      if (on) play();
+      else stop();
+    };
     row.addEventListener("mouseenter", play);
     row.addEventListener("mouseleave", pause);
-    hoverArmed.set(row, () => {
+    const disarm = () => {
       row.removeEventListener("mouseenter", play);
       row.removeEventListener("mouseleave", pause);
-      pause();
+      stop();
       hoverArmed.delete(row);
-    });
-    try {
-      if (row.matches(":hover")) play();
-    } catch {
-    }
+    };
+    disarm.sync = sync;
+    hoverArmed.set(row, disarm);
+    sync();
   }
   function disarmVideoHover(row) {
     hoverArmed.get(row)?.();
@@ -1751,6 +1775,36 @@ function installOverlays(zam, store) {
     })
   );
   const stopStore = store.onChange(schedule);
+  // Toggling "Always animate" re-syncs the videos and repaints the avatars;
+  // a tab coming back into view starts always-on videos (play() skips hidden).
+  const syncVideos = () => {
+    for (const disarm of hoverArmed.values()) {
+      try {
+        disarm.sync?.();
+      } catch {
+      }
+    }
+  };
+  try {
+    const settingsSub = zam.settings?.onChange?.(() => {
+      syncVideos();
+      schedule();
+    });
+    if (settingsSub) disposables.push(settingsSub);
+  } catch {
+  }
+  try {
+    const onVisible = () => {
+      if (!document.hidden && alwaysAnimate()) syncVideos();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    disposables.push({
+      dispose() {
+        document.removeEventListener("visibilitychange", onVisible);
+      }
+    });
+  } catch {
+  }
   disposables.push({
     dispose() {
       try {
@@ -2633,7 +2687,22 @@ var PROFILE_DECORATIONS_CSS = `
 
 // src/profile-decorations/main.ts
 var stopAll = null;
+var ALWAYS_ANIMATE_KEY = "alwaysAnimate";
+// Mirrors manifest.json's `settings`, so get() has its default before any edit.
+var SETTINGS = [
+  {
+    key: ALWAYS_ANIMATE_KEY,
+    type: "toggle",
+    label: "Always animate",
+    default: false,
+    description: "Play animated avatar decorations and video nameplates all the time, instead of only while you hover their row or message."
+  }
+];
 function onload(zam) {
+  try {
+    zam.settings?.define?.(SETTINGS);
+  } catch {
+  }
   const store = new DecorationStore(zam);
   try {
     store.loadOwn();
