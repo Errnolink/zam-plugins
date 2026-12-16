@@ -1760,7 +1760,11 @@ function installProfileSection(zam, store) {
           } catch {
           }
         }
-        if (missing) paint();
+        if (missing) {
+          // Force a rebuild: the kept nodes are what is broken.
+          cleanups.dressing = null;
+          paint();
+        }
       }, 2e3);
       onDispose.push(() => {
         window.clearInterval(healthTimer);
@@ -1834,6 +1838,7 @@ function ctxNote(userId, has) {
   return has ? "Equipped flair, rendered by this plugin." : "Nothing equipped. Upload flair in Settings \u2192 Account \u2192 Profile decorations.";
 }
 function clearDressing(cleanups) {
+  cleanups.dressing = null;
   for (const cleanup of cleanups.splice(0)) {
     try {
       cleanup();
@@ -1882,17 +1887,42 @@ function frameBorderWidths(root) {
     return { top: 0, bottom: 0 };
   }
 }
+/**
+ * What a dressing would draw right now: the card root and each overlay's URL.
+ * Two equal signatures draw the same nodes, so a repaint can keep them.
+ */
+function dressingSignature(store, root, decorations, sheet) {
+  const urlOf = (value) => value && !isVideoValue(value) ? store.imageUrl(value.mxc) : null;
+  return JSON.stringify([
+    sheet,
+    urlOf(decorations.avatarDecoration),
+    decorations.avatarDecoration ? decorationScale(decorations.avatarDecoration) : null,
+    urlOf(decorations.profileEffect),
+    sheet ? null : urlOf(decorations.frameTop),
+    sheet ? null : urlOf(decorations.frameBottom)
+  ]);
+}
 function dressCard(zam, store, section, userId, decorations, cleanups) {
-  clearDressing(cleanups);
-  if (!decorations) return;
   const sheet = isSheetLayout();
-  const frameTop = !sheet ? decorations.frameTop : void 0;
-  const frameBottom = !sheet ? decorations.frameBottom : void 0;
-  const hasDressing = decorations.avatarDecoration ?? decorations.profileEffect ?? frameTop ?? frameBottom;
-  if (!hasDressing) return;
-  const root = findCardRoot(section);
-  if (!root) return;
+  const frameTop = !sheet ? decorations?.frameTop : void 0;
+  const frameBottom = !sheet ? decorations?.frameBottom : void 0;
+  const hasDressing = decorations && (decorations.avatarDecoration ?? decorations.profileEffect ?? frameTop ?? frameBottom);
+  const root = hasDressing ? findCardRoot(section) : null;
+  // The store notifies on every fetched user and every resolved image, so a
+  // card repaints often while a room loads. Rebuilding the overlays each time
+  // restarted (and on phones re-decoded) a large animated effect, which could
+  // keep it blank; keep the drawn nodes when they would come out the same.
+  const signature = root ? dressingSignature(store, root, decorations, sheet) : null;
+  const kept = cleanups.dressing;
+  if (signature && kept && kept.signature === signature && kept.root === root && kept.nodes.every((node) => node.isConnected)) {
+    return;
+  }
+  clearDressing(cleanups);
+  cleanups.dressing = null;
+  if (!decorations || !hasDressing || !root) return;
   const disposables = [];
+  const nodes = [];
+  let complete = true;
   const remove = (node) => {
     try {
       node.remove();
@@ -1949,7 +1979,11 @@ function dressCard(zam, store, section, userId, decorations, cleanups) {
         placeAvatarOverlay(overlay, box, anchor, decorationScale(decorations.avatarDecoration));
       } catch {
       }
+      nodes.push(overlay);
       cleanups.push(() => remove(overlay));
+    } else {
+      // Not drawn yet (no URL or no avatar): the next repaint must retry.
+      complete = false;
     }
   }
   if (decorations.profileEffect && !isVideoValue(decorations.profileEffect)) {
@@ -1966,6 +2000,7 @@ function dressCard(zam, store, section, userId, decorations, cleanups) {
       effect.alt = "";
       effect.draggable = false;
       root.appendChild(effect);
+      nodes.push(effect);
       cleanups.push(() => remove(effect));
     }
   }
@@ -2008,6 +2043,7 @@ function dressCard(zam, store, section, userId, decorations, cleanups) {
     } catch {
     }
     frames.push({ img, kind });
+    nodes.push(img);
     root.appendChild(img);
     cleanups.push(() => remove(img));
     layoutFrames();
@@ -2028,6 +2064,7 @@ function dressCard(zam, store, section, userId, decorations, cleanups) {
       }
     }
   });
+  cleanups.dressing = complete ? { signature, root, nodes } : null;
 }
 
 // src/profile-decorations/styles.ts
