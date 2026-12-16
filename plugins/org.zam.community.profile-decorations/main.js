@@ -1220,7 +1220,12 @@ function messageOf(error, fallback = "Something went wrong.") {
 }
 
 // src/profile-decorations/overlays.ts
-var AVATAR_SELECTOR = '[data-zam-region="timeline"] [data-sender] img, [data-user-id] img, [data-zam-region="app"] img';
+// Zam's Avatar renders an <img class="object-cover"> when the user has a
+// picture, and a <span class="initials-glyph"> (their initials) when not.
+// Both sit in the same square overflow-hidden box, so either one anchors the
+// decoration; matching only images left picture-less users undecorated.
+var AVATAR_GLYPH = "span.initials-glyph";
+var AVATAR_SELECTOR = ['[data-zam-region="timeline"] [data-sender]', "[data-user-id]", '[data-zam-region="app"]'].flatMap((scope) => [`${scope} img`, `${scope} ${AVATAR_GLYPH}`]).join(", ");
 var MEMBER_ROW_SELECTOR = '[data-zam-region="member-list"] [data-user-id]';
 var DM_ROW_SELECTOR = '[data-zam-region="room-list"] [data-room-id]';
 var AVATAR_DECOR_SCALE = 1.3;
@@ -1246,7 +1251,8 @@ function isOwnOverlay(el) {
 }
 function avatarBoxOf(img) {
   try {
-    if (!img.classList.contains("object-cover")) return null;
+    const isPicture = img instanceof HTMLImageElement && img.classList.contains("object-cover");
+    if (!isPicture && !img.matches(AVATAR_GLYPH)) return null;
     const box = img.parentElement;
     if (!box) return null;
     const tag = box.tagName.toLowerCase();
@@ -1864,7 +1870,7 @@ function installOverlays(zam, store) {
   disposables.push(
     zam.dom.observe(AVATAR_SELECTOR, {
       added(el) {
-        if (!(el instanceof HTMLImageElement) || isOwnOverlay(el))
+        if (!(el instanceof HTMLElement) || isOwnOverlay(el))
           return;
         const box = avatarBoxOf(el);
         if (!box) return;
@@ -2373,8 +2379,8 @@ function clearDressing(cleanups) {
 function findCardAvatar(root) {
   let found = null;
   try {
-    for (const img of root.querySelectorAll("img")) {
-      if (!(img instanceof HTMLImageElement)) continue;
+    for (const img of root.querySelectorAll(`img, ${AVATAR_GLYPH}`)) {
+      if (!(img instanceof HTMLElement)) continue;
       if (img.closest("[data-pd-avatar],[data-pd-effect],[data-pd-frame]")) {
         continue;
       }
