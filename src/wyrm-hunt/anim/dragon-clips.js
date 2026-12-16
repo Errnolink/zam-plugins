@@ -19,7 +19,7 @@ const BITE_AT = V(0, 0.55, NEXT_HEX - 0.4);
 
 /** How far the body rears up in the stance (chest proud, hips low, sitting back on its haunches), and how high it holds itself. */
 const STANCE_PITCH = 0.42;
-const STANCE_LIFT = 0;
+const STANCE_LIFT = -0.07;
 /** How far forward of the model's own pose the hind feet stand: a little ahead of the hips, the legs folded with the hocks pointing back. */
 const HIND_FORWARD = V(0, 0, 0.12);
 /** Where a wrist claw stands in the stance, on side `s` (1 left, -1 right): ahead of the chest, so the forearm slants up and back like a front leg. */
@@ -309,54 +309,161 @@ export const hurt = {
 };
 
 /** How long the dragon's death takes, in seconds, and when its body hits the ground (the board raises dust then). */
-export const FALL_TIME = 3.4;
-export const FALL_IMPACT = 2.05;
-
-/** Where the tail lies once the dragon has fallen, in its upright frame (see fallOver): along its left side, which becomes the ground. */
-const DEAD_TAIL = [V(0.1, 0.4, -0.8), V(0.35, 0.3, -1.0), V(0.42, 0.0, -0.9), V(0.42, -0.3, -0.6)];
+export const FALL_TIME = 3.6;
+export const FALL_IMPACT = 1.8;
 
 /**
- * The death: it rears up and roars one last time (to 1.2 s), the roar falters and its
- * wings sag, then it topples onto its left side (FALL_IMPACT), bounces once and lies still:
- * the head on the ground, jaws slack, the right wing folded loosely over its flank, the tail
- * lying behind it.
+ * Where the dead dragon's tail lies (model frame), point for point with the stance's
+ * TAIL_PATH, which it is drawn in from: round the back of the hex and forward along its
+ * right side as in the stance, but further out, so the tip curls in just behind its head.
+ */
+const DEAD_TAIL = [V(-0.05, 0.3, -0.78), V(-0.33, 0.15, -0.74), V(-0.6, 0.15, -0.54), V(-0.76, 0.15, -0.26), V(-0.74, 0.16, -0.04), V(-0.64, 0.18, 0.08)];
+/** Where the tail is flung as the dragon falls, before it curls round: out behind it to its right, clear of where the head comes down. */
+const DEAD_TAIL_FLUNG = [V(-0.04, 0.32, -0.78), V(-0.3, 0.18, -0.84), V(-0.62, 0.2, -0.8), V(-0.92, 0.24, -0.66), V(-1.14, 0.28, -0.44), V(-1.3, 0.3, -0.22)];
+/** The neck's joints, from the shoulders to the head, that the dead dragon's neck is laid along. */
+const DEAD_NECK = ["Spine005", "Spine006", "Spine007", "Spine008", "Spine009"];
+/** The body lying on its belly, from the stance: sunk to the ground, level, slumped a little to its left, away from its curled neck. */
+const DEAD_BODY = { lift: -0.09, pitch: -0.38, roll: 0.2, yaw: -0.12 };
+/**
+ * The dead dragon's wings, folded: each wrist claw on the ground ahead of its chest, the
+ * elbow back along the flank (the right one high enough to arch over the neck curled under
+ * it), and the fingers folded back along the forearm, each fanned down from it by `fan`.
+ */
+const DEAD_WINGS = {
+    L: { at: V(0.3, 0.2, 0.7), elbow: V(0.4, 0.4, -1), fan: [0.5, 0.45, 0.4, 0.35] },
+    R: { at: V(-0.42, 0.2, 0.7), elbow: V(-0.5, 0.8, -1), fan: [0.34, 0.32, 0.3, 0.28] },
+};
+
+/** Where finger i of a dead dragon's folded wing points: back along the forearm, fanned down from it by `fan` (radians), close along the flank (as rig.foldedFinger). */
+function deadFinger(rig, side, i, fan) {
+    const s = side === "L" ? 1 : -1;
+    const along = rig.B["Forearm" + side].getWorldPosition(new THREE.Vector3()).sub(rig.B["Claw" + side].getWorldPosition(new THREE.Vector3())).normalize();
+    const back = V(0, -1, -0.8).normalize();
+    back.addScaledVector(along, -back.dot(along)).setX(0).normalize();
+    return along.multiplyScalar(Math.cos(fan)).addScaledVector(back, Math.sin(fan)).setX(s * (0.12 + 0.03 * (3 - i))).normalize();
+}
+
+/**
+ * Curls a fallen dragon up, each part by its own weight (0 keeps the pose so far, 1 is the
+ * curl): `wings` folds them, [left, right] (see DEAD_WINGS); `drop` swings the neck down to
+ * its right side, the head on the ground looking right; `curl` then lays the neck round
+ * along its right flank, so the head comes to rest on its cheek by its right hind leg, facing
+ * the tail. `neck`, `rise` and `head` are the offsets `stand` laid the neck with, which the
+ * neck leaves from: it moves between the three as paths, point for point, so it sweeps round
+ * smoothly instead of folding through itself. Call it after `stand`.
+ */
+function deadCurl(rig, { wings = [0, 0], drop = 0, curl = 0, neck = [0, 0, 0], rise = 0, head = {} }) {
+    SIDES.forEach(([side], k) => {
+        const w = DEAD_WINGS[side];
+        rig.placeWing(side, w.at, { fingers: (i) => deadFinger(rig, side, i, w.fan[i]), edge: rig.foldedEdge(side), elbow: w.elbow, weight: wings[k] });
+    });
+    if (drop <= 0) return;
+    const base = rig.B[DEAD_NECK[0]].getWorldPosition(new THREE.Vector3());
+    const at = (x, y, z) => V(base.x + x, y, base.z + z);
+    // the stance's neck, as stand laid it (see rig.neckTo)
+    const skull = STANCE_SKULL.clone().add(V(...neck));
+    const end = base.clone().add(skull);
+    const towards = V(skull.x, 0, 0.35).normalize();
+    const up = 0.45 + rise;
+    const c1 = base.clone().add(V(0, up, 0)).addScaledVector(towards, up * 0.1);
+    const c2 = end.clone().addScaledVector(towards, -0.2);
+    const stance = [];
+    for (let k = 0; k <= 12; k++) {
+        const s = k / 12;
+        const u = 1 - s;
+        stance.push(base.clone().multiplyScalar(u * u * u).addScaledVector(c1, 3 * u * u * s).addScaledVector(c2, 3 * u * s * s).addScaledVector(end, s * s * s));
+    }
+    const dropped = [base, at(0, base.y, 0.24), at(-0.18, 0.44, 0.38), at(-0.45, 0.3, 0.34), at(-0.62, 0.28, 0.26)];
+    const curled = [base, at(-0.1, base.y - 0.12, 0.06), at(-0.28, 0.26, 0.08), at(-0.44, 0.23, -0.06), at(-0.5, 0.22, -0.3), at(-0.5, 0.22, -0.6)];
+    const [a, b, c] = [stance, dropped, curled].map((path) => deadResample(path, 16));
+    rig.layChain(DEAD_NECK, a.slice(1).map((p, k) => p.lerp(b[k + 1], drop).lerp(c[k + 1], curl)));
+    const mix = (s, d, e) => s + (d - s) * drop + (e - (s + (d - s) * drop)) * curl;
+    rig.head({ yaw: mix(head.yaw || 0, -2.2, -3.3), pitch: mix(STANCE_HEAD_PITCH + (head.pitch || 0), -0.1, -0.1), roll: mix(0, -0.3, -0.6) });
+}
+
+/** `count` + 1 points spaced evenly along the path through `points`, from its first point to its last. */
+function deadResample(points, count) {
+    const lengths = points.slice(1).map((p, i) => p.distanceTo(points[i]));
+    const total = lengths.reduce((s, l) => s + l, 0);
+    const out = [];
+    for (let k = 0; k <= count; k++) {
+        let d = (total * k) / count;
+        let i = 0;
+        while (i < lengths.length - 1 && d > lengths[i]) d -= lengths[i++];
+        out.push(points[i].clone().lerp(points[i + 1], Math.min(1, d / lengths[i])));
+    }
+    return out;
+}
+
+/**
+ * The death. The killing blow rocks it back (0 to 0.14 s); then it thrashes in agony: the
+ * neck whips its head hard to the right, then high to the left, then down, jaws wide, the
+ * body staggering under it and the wings jerking half open (0.14 to 0.86 s). It rears for a
+ * last scream with its wings flung half open (to 1.25 s), its strength goes, and it drops
+ * like a felled weight onto its belly (FALL_IMPACT, 1.8 s), the wings flung up and the tail
+ * flung out behind: the body hits and bounces, and the head comes down on the ground to its
+ * right a beat later. Then it curls up, slowly and heavily (to 2.5 s): the neck drags the
+ * head back along its right flank until it lies on its cheek by the hind leg, the right wing
+ * flops down over it, and the tail curls round to meet the head (to 2.85 s). One last breath
+ * leaves it (2.8 to 3.4 s), and it lies still: low on its belly, curled, its wings folded.
  */
 export const fall = {
     name: "fall",
     duration: FALL_TIME,
     loop: false,
     pose(t, rig) {
-        const up = keys(t, [[0, 0], [0.4, 1], [1.15, 1], [1.6, 0.35], [2.0, 0]]);
-        // the head drops as the roar gives out, and the body goes slack as it falls
-        const sag = keys(t, [[1.1, 0], [1.6, 1]]);
-        const limp = keys(t, [[1.35, 0], [2.1, 1]]);
-        // it falls with growing speed, like under gravity, and bounces once
-        const drop = Math.min(1, Math.max(0, (t - 1.35) / (FALL_IMPACT - 1.35)));
-        const down = drop * drop;
-        const bounce = 0.08 * Math.sin(Math.PI * Math.min(1, Math.max(0, (t - FALL_IMPACT) / 0.3)));
-        roaring(rig, up, keys(t, [[0, 0], [0.35, 1], [1.15, 1], [1.5, 0.6], [2.2, 0.35]]), {
-            pitch: 0.12 * up - 0.17 * limp,
-            lift: 0.02 * up - 0.1 * limp,
-            roll: 0.06 * sag * (1 - limp),
-            // the head and tail come to lie on the ground as the body tips over onto its left
-            // side, which becomes the ground: they go there only as fast as it falls
-            neck: [0.3 * down, 0.06 * up - 0.12 * sag - 0.77 * down, 0.02 * up + 0.3 * down],
-            rise: 0.05 * up - 0.3 * limp,
-            head: { pitch: 0.5 * up - 0.3 * sag + 0.1 * limp, roll: 0.2 * limp },
-            tail: DEAD_TAIL,
-            tailWeight: down,
+        const I = FALL_IMPACT;
+        // the drop: it falls faster and faster, like a dead weight, and stops dead on the ground
+        const g = Math.min(1, Math.max(0, (t - 1.42) / (I - 1.42)));
+        const down = g * g;
+        // the ground's jolt: the body squashes into it and bounces once
+        const thud = keys(t, [[I, 0], [I + 0.06, 1], [I + 0.2, -0.3], [I + 0.38, 0]]);
+        // the last breath: the chest lifts a little, then sinks for good
+        const last = keys(t, [[2.8, 0], [3.05, 0.5], [3.4, -0.2]]);
+        // the throes, staggered so the head trails the neck, and the neck the body
+        const throes = 1 - down;
+        const swing = (lag) => keys(t - lag, [[0.14, 0], [0.26, -1], [0.4, -0.75], [0.52, 1], [0.66, 0.85], [0.76, -0.5], [0.86, -0.35], [1.0, 0.1]]);
+        const toss = (lag) => keys(t - lag, [[0, 0], [0.12, 0.9], [0.26, 0.3], [0.4, 0.2], [0.52, 1], [0.66, 0.85], [0.76, -0.6], [0.86, -0.4], [1.02, 1.2], [1.25, 1.1], [1.42, 0.2]]);
+        const recoil = keys(t, [[0, 0], [0.12, 1], [0.3, 0.3], [0.7, 0], [0.95, 0.6], [1.2, 0.7], [1.42, 0]]);
+        // the wings jerk half open twice, and sag back slower
+        const flap = keys(t, [[0.18, 0], [0.26, 0.55], [0.5, 0.15], [0.9, 0.15], [0.98, 0.6], [1.3, 0.5], [1.55, 0.6], [I, 0.5]]);
+        // the tail is flung out behind as it falls, clear of where the head comes down, and
+        // curls round to meet the head once that has been drawn in
+        const fling = keys(t, [[1.45, 0], [I + 0.05, 1]]);
+        const curlTail = keys(t, [[I + 0.5, 0], [I + 1.05, 1]]);
+        // the thrashing tail comes up off the ground, more towards its tip, and drops with the body
+        const lash = 0.07 * keys(t, [[0, 0.5], [0.12, 1], [1.4, 1], [I - 0.05, 0]]);
+        const neck = [0.24 * swing(0) * throes, 0.12 * toss(0) * throes, (-0.06 * recoil + 0.06 * Math.abs(swing(0))) * throes];
+        const rise = 0.1 * toss(0) * throes;
+        const head = { yaw: 0.6 * swing(0.05) * throes, pitch: 0.45 * toss(0.05) * throes };
+        stand(rig, {
+            forward: -0.12 * recoil * throes + 0.04 * swing(0.04) * throes,
+            lift: (0.03 * recoil) * throes + DEAD_BODY.lift * down - 0.02 * thud + 0.01 * last,
+            pitch: (0.14 * recoil + 0.04 * toss(0)) * throes + DEAD_BODY.pitch * down - 0.03 * thud,
+            roll: -0.08 * swing(0.06) * throes + DEAD_BODY.roll * down,
+            yaw: 0.1 * swing(0.02) * throes + DEAD_BODY.yaw * down,
+            breath: 0.6 * recoil * throes + last,
+            neck,
+            rise,
+            head,
+            jaw: keys(t, [[0, 0.3], [0.1, 0.9], [0.3, 0.6], [0.45, 1], [0.6, 0.7], [0.8, 0.95], [1.0, 1], [1.3, 0.9], [1.6, 0.4], [I + 0.4, 0.1]]),
+            wrists: 1 - flap,
+            wings: { raise: -0.4, sweep: 0.3, spread: 0.3 },
+            tail: TAIL_PATH.map((p, i) => V(...p).lerp(DEAD_TAIL_FLUNG[i], fling).lerp(DEAD_TAIL[i], curlTail).add(V(0, lash * Math.min(1, i / 3), 0))),
         });
-        shake(rig, t, 0.1 * keys(t, [[0.45, 0], [0.55, 1], [1.05, 1], [1.15, 0]]), 26);
-        // the right wing, on top once it has fallen, comes loose and drapes back over its back
-        rig.placeWing("R", V(-0.12, 0.95, 0.3), {
-            fingers: (i) => V(0.06 * i, 0.12 + 0.04 * i, -1),
-            edge: V(-0.2, 0.8, -0.4),
-            elbow: V(-0.6, 1, -0.1),
-            weight: limp,
+        // the neck drops with the body, the head landing a beat after it, then curls round;
+        // the left wing folds under the falling chest, and the right one, still half raised,
+        // flops down over the neck as that curls in under it
+        deadCurl(rig, {
+            wings: [keys(t, [[1.3, 0], [I - 0.04, 1]]), keys(t, [[1.3, 0], [I, 0.2], [I + 0.35, 0.55], [I + 0.75, 1]])],
+            drop: keys(t, [[1.45, 0], [I + 0.06, 1]]),
+            curl: keys(t, [[I + 0.1, 0], [I + 0.7, 1]]),
+            neck,
+            rise,
+            head,
         });
-        rig.plant = 1 - keys(t, [[1.35, 0], [1.8, 1]]);
-        // it comes to lie on its folded left wing
-        rig.fallOver(1.45 * down - bounce, 0.7, -0.75 * keys(t, [[1.35, 0], [FALL_IMPACT, 1]]));
+        // the tail lashes against the throes, trailing them
+        rig.tail({ sway: -0.15 * swing(0.12) * throes });
     },
 };
 
