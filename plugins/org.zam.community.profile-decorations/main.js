@@ -1806,34 +1806,19 @@ function installOverlays(zam, store) {
       }
     }
   }
+  // A CSS :hover rule (see .zam-pd-dim) rather than mouseenter/leave
+  // listeners: leave events get skipped on touch taps and when a popover
+  // opens over the button, which left the dim stuck on.
   function armButtonDim(button) {
-    let active = null;
-    const onEnter = () => {
-      if (active) return;
-      try {
-        active = zam.dom.style(button, {
-          "background-color": "rgba(0, 0, 0, 0.55)",
-          "backdrop-filter": "blur(4px)",
-          "-webkit-backdrop-filter": "blur(4px)"
-        });
-      } catch {
-        active = null;
-      }
-    };
-    const onLeave = () => {
-      if (!active) return;
-      try {
-        active.dispose();
-      } catch {
-      }
-      active = null;
-    };
-    button.addEventListener("mouseenter", onEnter);
-    button.addEventListener("mouseleave", onLeave);
+    try {
+      button.setAttribute("data-pd-dim", "");
+    } catch {
+    }
     return () => {
-      button.removeEventListener("mouseenter", onEnter);
-      button.removeEventListener("mouseleave", onLeave);
-      onLeave();
+      try {
+        button.removeAttribute("data-pd-dim");
+      } catch {
+      }
     };
   }
   function repaintAll() {
@@ -3010,6 +2995,15 @@ var PROFILE_DECORATIONS_CSS = `
     height: 100%;
     object-fit: cover;
     pointer-events: none;
+}
+/* Account panel buttons over a nameplate: a dark backdrop while hovered,
+   for mouse pointers only so a tap on a touch screen doesn't leave it on. */
+@media (hover: hover) and (pointer: fine) {
+    [data-pd-dim]:hover {
+        background-color: rgba(0, 0, 0, 0.55) !important;
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+    }
 }
 .zam-pd-nameplate-video {
     position: absolute;
