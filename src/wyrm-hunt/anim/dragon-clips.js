@@ -19,7 +19,7 @@ const BITE_AT = V(0, 0.55, NEXT_HEX - 0.4);
 
 /** How far the body rears up in the stance (chest proud, hips low, sitting back on its haunches), and how high it holds itself. */
 const STANCE_PITCH = 0.42;
-const STANCE_LIFT = 0;
+const STANCE_LIFT = -0.07;
 /** How far forward of the model's own pose the hind feet stand: a little ahead of the hips, the legs folded with the hocks pointing back. */
 const HIND_FORWARD = V(0, 0, 0.12);
 /** Where a wrist claw stands in the stance, on side `s` (1 left, -1 right): ahead of the chest, so the forearm slants up and back like a front leg. */
