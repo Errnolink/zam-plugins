@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { turnAngle, yawTowards, smooth, hexCentre } from "./geometry.js";
 import { fireReactions } from "./fire.js";
-import { DWARF_IDLE, buildDragon, buildNet, miniBase, mouthTip, DWARF_HEIGHT } from "./models.js";
+import { DWARF_IDLE, DWARF_SHIELD, buildDragon, buildNet, miniBase, mouthTip, DWARF_HEIGHT } from "./models.js";
 import { bakeClip } from "../anim/bake.js";
 import {
     BITE_CONTACT, BITE_FROM_REAR, BITE_RELEASE, BREATHE_FIRE, BREATHE_FROM_INHALE, BREATHE_SLAM, CLIP_START_AFTER, DRAGON_CLIPS, FALL_HEAD_DOWN, FALL_IMPACT, FALL_TIME, FLY_BEAT,
@@ -371,11 +371,13 @@ export const dragonMethods = {
 
     /**
      * Strikes at dwarf `target`. A blocked bite meets the dwarf's shield or weapon: the dwarf
-     * raises it as the dragon strikes, is shoved back when the jaws hit it, and the dragon
-     * recoils. Otherwise the jaws close on the dwarf, the dragon swings him in its thrash and
-     * throws him back as it lets go. Both happen on the bite's own clock (see animateDragon),
-     * so the dwarf reacts only when the teeth arrive. Returns the seconds until the bite is
-     * done with the dwarf: until the jaws meet the shield, or let go of a bitten dwarf.
+     * raises it as the dragon draws back to strike, the open jaws hit it and he is shoved back,
+     * and the dragon recoils. The blocked bite's clip is the one aimed at this dwarf's guard:
+     * biteBlocked at the Warden's shield, biteParried at a weapon held up in both hands.
+     * Otherwise the jaws close on the dwarf, the dragon swings him in its thrash and throws him
+     * back as it lets go. Both happen on the bite's own clock (see animateDragon), so the dwarf
+     * reacts only when the teeth arrive. Returns the seconds until the bite is done with the
+     * dwarf: until the jaws meet his guard, or let go of a bitten dwarf.
      */
     resolveBite(target, blocked, dmg) {
         const D = this.dragon;
@@ -394,17 +396,25 @@ export const dragonMethods = {
             },
         ];
         if (blocked) {
-            // the shield comes up while the jaws are on their way
-            events.push({ at: BITE_CONTACT - 0.25, run: () => this.blockDwarf(target) });
+            // the state's clip is the bite aimed at this dwarf's guard (see the doc above); a
+            // blocked bite still playing keeps its own, as the state does not start again
+            D.blockedBites ??= { shield: D.actions.biteBlocked, weapon: D.actions.biteParried };
+            if (D.states.current !== "biteBlocked") D.actions.biteBlocked = D.blockedBites[DWARF_SHIELD[target] ? "shield" : "weapon"];
+            // the guard goes up as the dragon draws back to strike, straight away after a rear,
+            // and is up and still by the time the jaws arrive (see blockDwarf)
+            events.push({ at: BITE_FROM_REAR, run: () => this.blockDwarf(target, 0, true) });
             events.push({
                 at: BITE_CONTACT,
                 run: () => {
                     const d = this.dwarves[target];
                     this.dragonFlinch(0.4, false);
-                    // the dwarf is shoved back behind the shield but holds; sparks fly off it
-                    this.knockBack(target, 0.55);
-                    const toDragon = this.dragon.figure.position.clone().sub(d.figure.position).setY(0).normalize();
-                    this.sparkBurst(d.figure.position.clone().addScaledVector(toDragon, 0.35).setY(0.6), toDragon);
+                    // the dwarf is shoved back hard behind his guard but holds
+                    this.knockBack(target, 0.85);
+                    // sparks fly where the teeth hit it: at the tips of the jaws, posed for this frame
+                    D.bones.Head001.updateWorldMatrix(true, false);
+                    D.bones.Jaw002.updateWorldMatrix(true, false);
+                    const toDragon = D.figure.position.clone().sub(d.figure.position).setY(0).normalize();
+                    this.sparkBurst(mouthTip(D.bones), toDragon);
                     this.popText(d.figure, DWARF_HEIGHT + 0.3, "Blocked", "blocked");
                 },
             });

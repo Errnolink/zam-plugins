@@ -9,6 +9,7 @@
 // keyed with `keys`, which eases in and out of every key, so a move starts and stops softly.
 import * as THREE from "three";
 import { keys } from "./bake.js";
+import { mouthTip } from "../board/models.js";
 import { X } from "./rig.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -126,8 +127,21 @@ const BITE_THRASH_PERIOD = 0.36;
 /** How long the bite that lands and the blocked bite take. */
 const BITE_LENGTH = 2.0;
 const BITE_BLOCKED_LENGTH = 2.12;
-/** Where a blocked bite's jaws meet the shield: in front of the dwarf's shoulder. */
-const BITE_SHIELD = BITE_AT.clone().add(V(0, 0.05, -0.04));
+/**
+ * What a blocked bite strikes, as measured on the board at contact. `at` is where the point
+ * between the tips of the jaws (see mouthTip) stops: on the face of the Warden's shield, held
+ * square in front of his chest, or on a weapon held up in both hands before a dwarf's face,
+ * higher and further back. The rest shape the strike, on top of BITE_LUNGE: `forward` and
+ * `lift` move the body, `neck` the head's pivot and `pitch` the head, which comes up as the
+ * jaws close to `jaw` (see stand), so the upper and lower teeth meet the guard nearly together.
+ * The wrists stamp `stride` of their stride, and the blow rocks the body back by `rock`. The
+ * shield is close and low: the body stays back over its haunches and the neck reaches out
+ * level, as the neck would hook over the head if it came from further forward.
+ */
+const BITE_GUARD_SHIELD = { at: V(0, 0.47, 1.27), forward: -0.4, lift: -0.04, neck: [0, -0.45, 0], pitch: 0.45, jaw: 0.5, stride: 0.4, rock: 0.18 };
+const BITE_GUARD_WEAPON = { at: V(0, 0.66, 1.5), forward: 0, lift: 0, neck: [0, -0.1, -0.1], pitch: 0.6, jaw: 0.35, stride: 1, rock: 0.12 };
+/** How long a blocked bite's teeth stay on the guard, stopped dead, before the blow throws the head off it. */
+const BITE_GUARD_STOP = 0.05;
 
 /**
  * The rear's coil, as offsets from the stance (see stand): sunk low and back over the
@@ -204,23 +218,37 @@ function biteStance(rig, coil, load, lunge, more = {}) {
     biteJaw(rig, more.jaw === undefined ? mix("jaw") : more.jaw);
 }
 
-/** Puts the wrist claw on `side` (s: 1 left, -1 right) `step` (0..1) of a long, wide stride ahead of its stance spot, lifted `lift` off the ground. */
-function biteWrist(rig, side, s, step, lift) {
-    rig.wingFoot(side, STANCE_WRIST(s).add(V(s * 0.1 * step, lift + 0.02 * step, 0.3 * step)));
+/**
+ * Reaches the tips of the jaws to `target` (rig.reach reaches the lower jaw's bone, which ends
+ * well behind the teeth). The head keeps its direction while the neck reaches, so the tips keep
+ * their place relative to the bone.
+ */
+function biteReachTips(rig, target, weight) {
+    rig.reach(target.clone().sub(mouthTip(rig.B).sub(rig.mouth())), weight);
+}
+
+/**
+ * Puts the wrist claw on `side` (s: 1 left, -1 right) `step` (0..1) of a long, wide stride
+ * ahead of its stance spot, lifted `lift` off the ground. `back` (model units) moves the folded
+ * skin's inner edge back along the flank with a body that has drawn back that far.
+ */
+function biteWrist(rig, side, s, step, lift, back = 0) {
+    const at = STANCE_WRIST(s).add(V(s * 0.1 * step, lift + 0.02 * step, 0.3 * step));
+    rig.placeWing(side, at, { fingers: (i) => rig.foldedFinger(side, i), edge: rig.foldedEdge(side).add(V(0, 0, -back)) });
 }
 
 /**
  * The bites' wrist claws at time t: planted in the stance until the strike leaves the coil,
- * then lifted and stamped down a stride ahead just before the jaws land. From `home`
- * (seconds) they step back one at a time, the left first, each lifting clear and coming
- * straight down onto its stance spot.
+ * then lifted and stamped down `stride` of a stride ahead just before the jaws land. From
+ * `home` (seconds) they step back one at a time, the left first, each lifting clear and
+ * coming straight down onto its stance spot.
  */
-function biteWrists(rig, t, home) {
+function biteWrists(rig, t, home, stride = 1, back = 0) {
     const stamp = biteCurve(t, BITE_STRIKE - 0.03, BITE_CONTACT - 0.03, 0, 2);
     for (const [side, s] of SIDES) {
         const u = Math.min(1, Math.max(0, (t - home - (s < 0 ? 0.1 : 0)) / 0.3));
-        if (u <= 0) biteWrist(rig, side, s, stamp, 0.4 * stamp * (1 - stamp));
-        else biteWrist(rig, side, s, 1 - keys(u, [[0, 0], [0.8, 1]]), 0.1 * Math.sin(Math.PI * u));
+        if (u <= 0) biteWrist(rig, side, s, stride * stamp, 0.4 * stamp * (1 - stamp), back);
+        else biteWrist(rig, side, s, stride * (1 - keys(u, [[0, 0], [0.8, 1]])), 0.1 * Math.sqrt(stride) * Math.sin(Math.PI * u), back);
     }
 }
 
@@ -251,26 +279,29 @@ export const rear = {
 };
 
 /**
- * Both bites share their charge and strike. Without a rear the dragon first sinks into the
- * coil (to BITE_FROM_REAR); then it draws back a little deeper (to BITE_STRIKE) and strikes:
- * the hind legs drive the body forward and low, both wrists stamp down a stride ahead, and
- * the neck shoots straight at the dwarf's shoulder, the jaws gaping, still speeding up when
- * they slam shut on it at BITE_CONTACT.
+ * All bites share their charge. Without a rear the dragon first sinks into the coil (to
+ * BITE_FROM_REAR); then it draws back a little deeper (to BITE_STRIKE) and strikes: the hind
+ * legs drive the body forward and low, both wrists stamp down ahead, and the neck shoots
+ * out, still speeding up when the teeth arrive at BITE_CONTACT.
  *
- * The bite that lands: the impact dips the body and jolts on through the shoulders, neck and
+ * The bite that lands: the jaws gape as the neck shoots straight at the dwarf's shoulder and
+ * slam shut on it. The impact dips the body and jolts on through the shoulders, neck and
  * head into the tail. It thrashes the dwarf from side to side with its whole body (see
  * biteThrash), the shoulders swinging and the head twisting with the pull, three heavy swings
  * that die away. Then it hauls him back and tosses its head up and forward, opening its jaws
  * (BITE_RELEASE), steps back off its wrists one at a time and sinks heavily into the stance.
  *
- * The bite that is blocked: the jaws slam shut on the shield, and the blow knocks the head
- * back, up and away; the recoil runs down the neck and rocks the body back onto its haunches
- * while the wrists step back. It stands dazed for a moment, head lolling and jaws slack, then
- * shakes it off like a dog shaking off water: the head and neck whip from side to side with
- * the shoulders swinging after them, dying away. It settles and glares at the dwarf again,
- * head low and teeth bared.
+ * The bite that is blocked (`guard`, see BITE_GUARD_SHIELD): over the last stretch of the
+ * strike the snout drives straight and level at the guard, the jaws closing but still open,
+ * so the teeth hit it at BITE_CONTACT. It stops dead on it for BITE_GUARD_STOP, pressing on as
+ * the dwarf is shoved back. Then the blow knocks the head back, up and away; the recoil runs
+ * down the neck and rocks the body back onto its haunches while the wrists step back. It
+ * stands dazed for a moment, head lolling and jaws slack, then shakes it off like a dog
+ * shaking off water: the head and neck whip from side to side with the shoulders swinging
+ * after them, dying away. It settles and glares at the dwarf again, head low and teeth bared.
  */
-function bitePose(t, rig, blocked) {
+function bitePose(t, rig, guard = null) {
+    const blocked = !!guard;
     const C = BITE_CONTACT;
     const R = BITE_RELEASE;
     const strike = biteCurve(t, BITE_STRIKE, C, 0, 2.2);
@@ -282,9 +313,9 @@ function bitePose(t, rig, blocked) {
     // the tail is held tense off the ground from the charge until the dragon has settled
     const end = blocked ? BITE_BLOCKED_LENGTH : BITE_LENGTH;
     const tense = keys(t, [[0, 0], [BITE_FROM_REAR, 1], [end - 0.45, 1], [end - 0.1, 0]]);
-    // the jaws gape wider as the neck shoots out, and slam shut on contact
-    const gape = t < C - 0.03;
     if (!blocked) {
+        // the jaws gape wider as the neck shoots out, and slam shut on contact
+        const gape = t < C - 0.03;
         const swing = biteThrash(t);
         // the body and shoulders swing a moment ahead of the head, which drags the dwarf
         const body = biteThrash(t + 0.04);
@@ -315,42 +346,64 @@ function bitePose(t, rig, blocked) {
         rig.tail({ sway: 0.04 * (coil + load) + 0.06 * jolt(0.1) - 0.1 * biteThrash(t - 0.1) });
         return;
     }
-    // knocked back by the shield: the head leaves fast, up and away, then sags into a daze
-    const knock = biteCurve(t, C, C + 0.12, 2.6, 0) * keys(t, [[C + 0.12, 1], [C + 0.42, 0]]);
+    // knocked back off the guard: the head leaves fast, up and away, then sags into a daze
+    const S = C + BITE_GUARD_STOP;
+    const knock = biteCurve(t, S, S + 0.12, 2.6, 0) * keys(t, [[S + 0.12, 1], [S + 0.42, 0]]);
     const daze = keys(t, [[C + 0.15, 0], [C + 0.38, 1], [C + 0.6, 1], [C + 0.85, 0]]);
     // the body rocks back onto its haunches a moment after the head
     const rock = keys(t, [[C + 0.03, 0], [C + 0.3, 1], [C + 0.6, 0.7], [C + 1.05, 0]]);
-    const unlunge = keys(t, [[C + 0.02, 0], [C + 0.32, 1]]);
+    const unlunge = keys(t, [[S, 0], [S + 0.3, 1]]);
     // the shake-off: the head whips first, the shoulders and tail swing after it
     const T0 = C + 0.6;
     const shake = (delay) => keys(t - delay, [[T0, 0], [T0 + 0.06, 1], [T0 + 0.3, 0.75], [T0 + 0.62, 0]]) * Math.sin(((t - delay - T0) / 0.26) * Math.PI * 2);
     const glare = keys(t, [[C + 1.1, 0], [C + 1.4, 1]]);
-    biteStance(rig, coil, load, strike * (1 - unlunge), {
-        forward: 0.03 * jolt(0) - 0.12 * rock,
-        lift: -0.04 * jolt(0) - 0.04 * rock - 0.02 * daze - 0.02 * glare,
+    // the strike as aimed at this guard
+    const aim = strike * (1 - unlunge);
+    biteStance(rig, coil, load, aim, {
+        forward: guard.forward * aim + 0.03 * jolt(0) - guard.rock * rock,
+        lift: guard.lift * aim - 0.04 * jolt(0) - 0.04 * rock - 0.02 * daze - 0.02 * glare,
         pitch: 0.11 * rock,
         yaw: 0.07 * shake(0.04),
         roll: -0.05 * shake(0.05),
         breath: 0.5 * coil - 1.2 * jolt(0.03) - 0.6 * daze,
-        neck: [0.07 * knock - 0.03 * daze + 0.16 * shake(0.01), 0.22 * knock - 0.08 * daze - 0.05 * glare, -0.2 * knock - 0.04 * daze + 0.05 * glare],
+        neck: [
+            0.07 * knock - 0.03 * daze + 0.16 * shake(0.01),
+            guard.neck[1] * aim + 0.22 * knock - 0.08 * daze - 0.05 * glare,
+            guard.neck[2] * aim - 0.2 * knock - 0.04 * daze + 0.05 * glare,
+        ],
         head: {
-            pitch: 0.55 * knock - 0.1 * daze - 0.2 * glare,
+            pitch: guard.pitch * aim + 0.3 * knock - 0.1 * daze - 0.2 * glare,
             yaw: 0.3 * knock + 0.08 * daze + 0.6 * shake(0),
             roll: -0.25 * knock - 0.3 * daze - 0.5 * shake(0.02),
         },
-        jaw: gape ? undefined : keys(t, [[C - 0.03, 1.1], [C, -0.14], [C + 0.1, 0.45], [C + 0.35, 0.35], [C + 0.6, 0.3], [C + 1.1, 0.25], [C + 1.4, 0.12]]) + 0.1 * Math.abs(shake(0.03)),
+        // closing through the strike, still open when the teeth hit the guard; the blow jars them
+        // open again, then they hang slack in the daze
+        jaw:
+            t < C
+                ? coil * BITE_COIL.jaw + load * BITE_LOAD.jaw + strike * guard.jaw
+                : keys(t, [[S, guard.jaw], [S + 0.08, 0.75], [C + 0.3, 0.4], [C + 0.6, 0.3], [C + 1.1, 0.25], [C + 1.4, 0.12]]) + 0.1 * Math.abs(shake(0.03)),
         tailWeight: tense,
     });
     // the shoulders swing into the shake
     rig.back({ yaw: 0.1 * shake(0.03), roll: -0.06 * shake(0.04) });
-    biteWrists(rig, t, C + 0.08);
-    // the jaws meet the shield, and the blow throws the head off it
-    rig.reach(BITE_SHIELD.clone().setX(rig.mid), strike * (1 - biteCurve(t, C, C + 0.1, 2.6, 0)));
+    // the folded skin follows the body drawn back from the strike
+    biteWrists(rig, t, C + 0.12, guard.stride, -guard.forward * aim);
+    // the reach takes the teeth over from the strike and drives them straight in at the guard,
+    // level, still speeding up when they hit it; they stop dead on it and press on as the dwarf
+    // is shoved back; then the blow throws the head straight off it, back, up and to its left,
+    // and the neck takes it back into the pose
+    const approach = -0.45 * (1 - strike);
+    const press = 0.04 * keys(t, [[C, 0], [S, 1]]);
+    const off = biteCurve(t, S, S + 0.12, 2.6, 0);
+    const held = keys(t, [[BITE_STRIKE + 0.03, 0], [C - 0.05, 1], [S + 0.04, 1], [S + 0.2, 0]]);
+    biteReachTips(rig, guard.at.clone().setX(rig.mid).add(V(0.08 * off, 0.28 * off, approach + press - 0.2 * off)), held);
     rig.tail({ sway: 0.04 * (coil + load) + 0.06 * jolt(0.1) - 0.06 * rock + 0.12 * shake(0.1) });
 }
 
-export const bite = { name: "bite", duration: BITE_LENGTH, loop: false, pose: (t, rig) => bitePose(t, rig, false) };
-export const biteBlocked = { name: "biteBlocked", duration: BITE_BLOCKED_LENGTH, loop: false, pose: (t, rig) => bitePose(t, rig, true) };
+export const bite = { name: "bite", duration: BITE_LENGTH, loop: false, pose: (t, rig) => bitePose(t, rig) };
+/** The bite blocked by the Warden's shield. The board plays biteParried for this state instead when a dwarf blocks with a weapon. */
+export const biteBlocked = { name: "biteBlocked", duration: BITE_BLOCKED_LENGTH, loop: false, pose: (t, rig) => bitePose(t, rig, BITE_GUARD_SHIELD) };
+export const biteParried = { name: "biteParried", duration: BITE_BLOCKED_LENGTH, loop: false, pose: (t, rig) => bitePose(t, rig, BITE_GUARD_WEAPON) };
 
 /** Where a wrist claw digs in when the dragon locks itself down to roar or breathe fire, on side `s` (1 left, -1 right): wider and further forward than in the stance. */
 const BRACE_WRIST = (s) => V(s * 0.37, 0.18, 0.66);
@@ -1148,4 +1201,4 @@ export const land = {
     },
 };
 
-export const DRAGON_CLIPS = [idle, rear, bite, biteBlocked, inhale, breathe, roar, hurt, fall, guard, takeoff, fly, land];
+export const DRAGON_CLIPS = [idle, rear, bite, biteBlocked, biteParried, inhale, breathe, roar, hurt, fall, guard, takeoff, fly, land];

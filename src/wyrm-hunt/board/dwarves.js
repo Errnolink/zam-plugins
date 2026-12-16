@@ -19,6 +19,13 @@ const DIVE_DOWN = 0.25;
 const DIVE_UP = 0.55;
 // lying flat: a little short of a right angle, so the head stays off the ground
 const DIVE_ANGLE = 1.45;
+// against a bite the Warden's Block starts this far into its clip, past the slow start of its
+// swing, so the shield is up and still within the 0.2 s crossfade; he turns his shield shoulder
+// in by BITE_GUARD_TURN (radians, to his right), so the shield sits square in front of the jaws,
+// and turns back once the Block lowers, BITE_GUARD_LEN seconds after it starts
+const BITE_GUARD_FROM = 0.2;
+const BITE_GUARD_TURN = -0.3;
+const BITE_GUARD_LEN = 0.75;
 
 export const dwarfMethods = {
     addDwarves(m) {
@@ -132,11 +139,19 @@ export const dwarfMethods = {
     /**
      * Dwarf i blocks: the Warden raises his shield, the others sweep their weapon up in both
      * hands. With `hold` (seconds) the guard stays up that long, e.g. while fire washes past.
+     * Against a `bite` the guard is up and still 0.25 s after this call, before the jaws
+     * arrive, and the Warden turns his shield shoulder in to meet them square.
      */
-    blockDwarf(i, hold = 0) {
+    blockDwarf(i, hold = 0, bite = false) {
         const d = this.dwarves[i];
         if (!DWARF_SHIELD[i]) {
             d.parry = { t: 0, len: 1 + hold };
+            return;
+        }
+        if (bite) {
+            this.playDwarf(i, "Block", { then: DWARF_IDLE[i] });
+            d.current.time = BITE_GUARD_FROM;
+            d.guardTurn = { t: 0, angle: BITE_GUARD_TURN };
             return;
         }
         if (!hold) {
@@ -309,9 +324,11 @@ export const dwarfMethods = {
                 d.yaw = yawTowards(
                     d.figure.position,
                     this.dragon.figure.position,
-                );
+                ) + (d.guardTurn ? d.guardTurn.angle : 0);
             const body = d.root;
-            body.rotation.y = turnAngle(body.rotation.y, d.yaw, dt * 6);
+            // turning into a guard against a bite is quick: it is square before the jaws arrive
+            body.rotation.y = turnAngle(body.rotation.y, d.yaw, dt * (d.guardTurn ? 16 : 6));
+            if (d.guardTurn && (d.guardTurn.t += dt) >= BITE_GUARD_LEN) d.guardTurn = null;
             // celebrating: walk in towards the other survivors
             if (d.meet) {
                 d.meet.t += dt;
