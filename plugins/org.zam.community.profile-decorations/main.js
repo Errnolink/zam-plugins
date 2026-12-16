@@ -237,6 +237,8 @@ var DecorationStore = class {
   others = /* @__PURE__ */ new Map();
   inflight = /* @__PURE__ */ new Map();
   extendedProfilesSupported = null;
+  /** JSON of the set last written to the profile field ("" = deleted). */
+  publishedSig = null;
   baseUrl = null;
   /** Host image state per mxc, see imageUrl(). */
   images = /* @__PURE__ */ new Map();
@@ -267,16 +269,18 @@ var DecorationStore = class {
   }
   /** Reload the account's own decorations; notifies when they changed. */
   loadOwn() {
-    let next = {};
+    let raw;
     try {
-      next = sanitizeDecorations(
-        this.zam.matrix.getAccountData(ACCOUNT_DATA_KEY)
-      );
+      raw = this.zam.matrix.getAccountData(ACCOUNT_DATA_KEY);
     } catch {
-      next = {};
+      raw = void 0;
     }
+    let next = sanitizeDecorations(raw);
     const key = ownStorageKey(this.zam);
-    if (Object.keys(next).length === 0 && key) {
+    // The local cache only stands in while account data has not arrived:
+    // once it has, an empty set means flair was cleared (maybe on another
+    // device) and must not come back from a stale cache.
+    if (raw == null && Object.keys(next).length === 0 && key) {
       try {
         next = sanitizeDecorations(
           this.zam.storage.get(key, {})
@@ -288,6 +292,9 @@ var DecorationStore = class {
     if (!sameDecorations(this.own, next)) {
       this.own = next;
       this.emit();
+      // Account data often lands after onload's publish ran with nothing,
+      // so publish again once the real set shows up.
+      this.republishOwn();
     }
     return this.own;
   }
@@ -317,13 +324,23 @@ var DecorationStore = class {
         error
       );
     }
-    await this.publishOwn();
+    await this.publishOwn(true);
     this.emit();
     return this.getOwn();
   }
-  async publishOwn() {
+  /**
+   * Publish the own set to the extended profile. An empty set only removes
+   * the profile field when `clearing` (the user removed their last slot):
+   * an empty set at startup usually means account data has not synced yet,
+   * and deleting then wiped everyone's view of the flair.
+   */
+  async publishOwn(clearing = false) {
     const client = unsafeClientOf(this.zam);
     if (!client) return;
+    const empty = Object.keys(this.own).length === 0;
+    if (empty && !clearing) return;
+    const sig = empty ? "" : JSON.stringify(buildProfileField(this.own));
+    if (!clearing && sig === this.publishedSig) return;
     try {
       if (typeof client.doesServerSupportExtendedProfiles === "function") {
         const supported = await client.doesServerSupportExtendedProfiles();
@@ -331,18 +348,20 @@ var DecorationStore = class {
         if (!supported) return;
       }
       if (typeof client.setExtendedProfileProperty !== "function") return;
-      if (Object.keys(this.own).length === 0) {
+      if (empty) {
         if (typeof client.deleteExtendedProfileProperty === "function") {
           await client.deleteExtendedProfileProperty(
             PROFILE_FIELD_KEY
           );
         }
+        this.publishedSig = "";
         return;
       }
       await client.setExtendedProfileProperty(
         PROFILE_FIELD_KEY,
         buildProfileField(this.own)
       );
+      this.publishedSig = sig;
     } catch (error) {
       console.warn(
         "[profile-decorations] could not publish profile decorations",
@@ -418,6 +437,7 @@ var DecorationStore = class {
     this.others.clear();
     this.inflight.clear();
     this.extendedProfilesSupported = null;
+    this.publishedSig = null;
     this.baseUrl = null;
     this.images.clear();
   }
