@@ -1,4 +1,8 @@
 // src/profile-decorations/decorations.ts
+// A transparent poster for every <video> we create: Android WebView otherwise
+// paints its own gray play-button placeholder until the first frame decodes,
+// which on mobile (no hover to start playback) can be never.
+var BLANK_POSTER = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 var ACCOUNT_DATA_KEY = "org.zam.community.profile-decorations";
 var PROFILE_FIELD_KEY = "org.zam.community.decorations";
 var STORAGE_KEY = "decorations";
@@ -800,6 +804,7 @@ function paintPreview(preview, value, store, slot) {
   }
   if (isVideoValue(value)) {
     const video = document.createElement("video");
+    video.poster = BLANK_POSTER;
     video.src = url;
     video.muted = true;
     video.loop = true;
@@ -1182,6 +1187,7 @@ function paintLocalPreview(preview, mime, url) {
   preview.classList.remove("zam-pd-preview--empty");
   if (mime.toLowerCase().startsWith("video/")) {
     const video = document.createElement("video");
+    video.poster = BLANK_POSTER;
     video.src = url;
     video.muted = true;
     video.loop = true;
@@ -1708,6 +1714,7 @@ function installOverlays(zam, store) {
         disarmVideoHover(row);
       }
       const node = document.createElement("video");
+      node.poster = BLANK_POSTER;
       node.setAttribute("data-pd-nameplate-video", "yes");
       node.className = "zam-pd-nameplate-video";
       node.src = url;
@@ -2344,6 +2351,7 @@ function paintPreview2(thumbs, note, count, userId, decorations, store) {
     if (!url) continue;
     if (isVideoValue(value)) {
       const video = document.createElement("video");
+      video.poster = BLANK_POSTER;
       video.src = url;
       video.muted = true;
       video.loop = true;
