@@ -327,10 +327,10 @@ export const dragonMethods = {
     },
 
     /**
-     * The dragon's death, on its own clock D.fall (seconds): the fall clip thrashes, drops it
-     * onto its belly and curls it up; here dust bursts up around it where it hits the ground
-     * (FALL_IMPACT), and again where its head comes down a beat later, and the glow fades
-     * from its eyes as it curls up, going out with its last breath.
+     * The dragon's death, on its own clock D.fall (seconds): the fall clip thrashes, rears and
+     * topples it onto its left side; here dust bursts up along its body where its left side
+     * slams into the ground (FALL_IMPACT), and again where its head comes down after it, and
+     * the glow fades from its eyes, going out with its last breath.
      */
     dragonFall(dt) {
         const D = this.dragon;
@@ -339,13 +339,15 @@ export const dragonMethods = {
         const s = D.fall;
         D.dimmed = true;
         for (const mat of D.materials)
-            if (mat.name === "Yellow") mat.emissiveIntensity = 1.4 * (1 - smooth((s - FALL_IMPACT) / 1.6)) + 0.05;
+            if (mat.name === "Yellow") mat.emissiveIntensity = 1.4 * (1 - smooth((s - FALL_IMPACT) / 1.1)) + 0.05;
 
         if (before < FALL_IMPACT && s >= FALL_IMPACT) {
-            // dust all round the body where it slams down on its belly, thickest under the chest
-            const forward = new THREE.Vector3(Math.sin(D.yaw), 0, Math.cos(D.yaw));
-            const at = D.figure.position.clone().addScaledVector(forward, 0.15).setY(0.15);
-            this.sparkBurst(at, null, { color: "#9a8466", count: 48, speed: 2.4, size: 0.6, life: 1.7, dust: true });
+            // dust under its chest and its hips, the length of the flank that hits the ground
+            D.model.updateWorldMatrix(true, false);
+            for (const z of [0.25, -0.4]) {
+                const at = D.model.localToWorld(new THREE.Vector3(0, 0, z)).setY(0.15);
+                this.sparkBurst(at, null, { color: "#9a8466", count: 28, speed: 2.4, size: 0.6, life: 1.7, dust: true });
+            }
         }
         if (before < FALL_HEAD_DOWN && s >= FALL_HEAD_DOWN) {
             // a smaller puff where the head hits the ground, a beat after the body
