@@ -7,10 +7,69 @@ import { fireReactions } from "./fire.js";
 import { DWARF_IDLE, buildDragon, buildNet, miniBase, mouthTip, DWARF_HEIGHT } from "./models.js";
 import { bakeClip } from "../anim/bake.js";
 import { BITE_CONTACT, BITE_FROM_REAR, BITE_RELEASE, CLIP_START_AFTER, DRAGON_CLIPS, FALL_IMPACT, FALL_TIME } from "../anim/dragon-clips.js";
+import { FLY_BEAT, FLY_DOWN, LAND_SETTLED, LAND_SINK, LAND_TOUCHDOWN, TAKEOFF_LAUNCH, TAKEOFF_RISE, TAKEOFF_TIME } from "../anim/dragon-clips.js";
 import { dragonStates } from "../anim/dragon-states.js";
 
-/** How long a flight from hex to hex takes, in seconds. */
-export const FLIGHT_TIME = 1.3;
+/**
+ * How long a flight from hex to hex takes, in seconds: the take-off, one wing beat, and the
+ * landing up to its touchdown, where the flight ends (the landing settles after it).
+ */
+export const FLIGHT_TIME = TAKEOFF_TIME + FLY_BEAT + LAND_TOUCHDOWN;
+/** How high the take-off has carried the dragon when the flight's first beat starts, and how much higher each beat carries it. */
+const TAKEOFF_HEIGHT = 0.9;
+const BEAT_CLIMB = 0.35;
+/** How fast the dragon is still rising at the top of an upstroke, and as its wings finish a downstroke (units per second). */
+const BEAT_FLOAT = 0.1;
+const BEAT_SURGE = 1.3;
+
+/** The cubic curve through keys [[time, value, slope], ...] (slope per unit of time) at time `s`; outside the keys it holds the end values. */
+function curve(s, list) {
+    if (s <= list[0][0]) return list[0][1];
+    for (let i = 1; i < list.length; i++) {
+        const [t1, v1, m1] = list[i];
+        if (s > t1) continue;
+        const [t0, v0, m0] = list[i - 1];
+        const h = t1 - t0;
+        const u = (s - t0) / h;
+        return v0 + (v1 - v0) * u * u * (3 - 2 * u) + h * u * (1 - u) * (m0 * (1 - u) - m1 * u);
+    }
+    return list[list.length - 1][1];
+}
+
+/**
+ * How high the dragon is `s` seconds after it starts to take off, while it climbs: on the
+ * ground through the take-off's crouch, off it at TAKEOFF_LAUNCH as fast as its legs threw
+ * it, and higher with every wing beat after that, surging up on each downstroke and
+ * hanging on the upstroke.
+ */
+function flightClimb(s) {
+    if (s <= TAKEOFF_TIME) return curve(s, [[TAKEOFF_LAUNCH, 0, TAKEOFF_RISE], [TAKEOFF_TIME, TAKEOFF_HEIGHT, BEAT_FLOAT]]);
+    const beats = (s - TAKEOFF_TIME) / FLY_BEAT;
+    const n = Math.floor(beats);
+    const beat = [[0, 0, BEAT_FLOAT * FLY_BEAT], [FLY_DOWN, 0.8 * BEAT_CLIMB, BEAT_SURGE * FLY_BEAT], [1, BEAT_CLIMB, BEAT_FLOAT * FLY_BEAT]];
+    return TAKEOFF_HEIGHT + BEAT_CLIMB * n + curve(beats - n, beat);
+}
+
+/** How high the dragon is `s` seconds into a flight from hex to hex: it climbs for a beat, then drops into the landing, braking as it flares, and comes down onto its feet at LAND_SINK as the flight ends. */
+function flightHeight(s) {
+    const descent = FLIGHT_TIME - LAND_TOUCHDOWN;
+    if (s <= descent) return flightClimb(s);
+    return curve(s, [[descent, flightClimb(descent), BEAT_FLOAT], [FLIGHT_TIME, 0, -LAND_SINK]]);
+}
+
+/** How far along its way (0..1) the dragon is `s` seconds into a flight: still on its hex until it launches, a surge with each downstroke, and braking in the landing's flare to stop as its feet touch down. */
+function flightTravel(s) {
+    const beat = TAKEOFF_TIME + FLY_BEAT;
+    return curve(s, [[TAKEOFF_LAUNCH, 0, 0], [TAKEOFF_TIME, 0.12, 0.45], [TAKEOFF_TIME + FLY_DOWN * FLY_BEAT, 0.4, 0.85], [beat, 0.8, 0.5], [FLIGHT_TIME, 1, 0]]);
+}
+
+/** How far the base has sunk into the ground and faded (0..1) `s` seconds after the take-off started, for a flight that touches down at `end`: it goes once the feet have left it and is back before they land. */
+function baseSink(s, end = Infinity) {
+    return Math.min(smooth((s - TAKEOFF_LAUNCH) / 0.3), smooth((end - 0.1 - s) / 0.35));
+}
+
+/** How long an attack that waited for the dragon to land shows before its answer, when the answer came while the dragon was still in the air. */
+const ANSWER_HOLD = 0.6;
 
 /** How long the dragon takes to glide `distance` on its base, like a miniature pushed across the board: as long as a dwarf. */
 export function glideTime(distance) {
@@ -68,6 +127,9 @@ export const dragonMethods = {
             yaw: 0,
             targetYaw: 0,
             move: null,
+            // what waits for the dragon to come down from a flight (see dragonAfterLanding), and the board time until which it waits (see dragonHeld)
+            queue: [],
+            holdUntil: 0,
             act: null,
             hurt: 0,
             hurtRed: false,
@@ -116,8 +178,10 @@ export const dragonMethods = {
         // the Netter's net is on the dragon now, no longer on his back
         const roll = this.dwarves[2].root.getObjectByName("net-roll");
         if (roll) roll.visible = !netted;
+        // a dragon in the air dies only once it has landed, with the blow that felled it (see dragonAfterLanding)
+        const held = this.dragonHeld();
         // a fallen dragon lies still
-        if (D.fall > 0 && D.states.send("fall") && D.fall >= FALL_TIME) D.actions.fall.time = D.actions.fall.getClip().duration;
+        if (D.fall > 0 && !held && D.states.send("fall") && D.fall >= FALL_TIME) D.actions.fall.time = D.actions.fall.getClip().duration;
         D.mixer.update(dt);
 
         // gliding on its base or flying between hexes
@@ -129,28 +193,35 @@ export const dragonMethods = {
             const facing = Math.abs(Math.atan2(Math.sin(D.targetYaw - D.yaw), Math.cos(D.targetYaw - D.yaw))) < 0.35;
             if (mv.fly) mv.t += dt / FLIGHT_TIME;
             else if (facing) mv.t += dt / glideTime(mv.from.distanceTo(mv.to));
-            D.figure.position.lerpVectors(mv.from, mv.to, smooth(Math.min(1, mv.t)));
             if (mv.fly) {
-                D.figure.position.y = Math.sin(Math.PI * Math.min(1, mv.t)) * 1.6;
-                // the base sinks into the ground on take-off and rises again on landing
-                sink = smooth(Math.min(1, Math.min(mv.t, 1 - mv.t) * 5));
+                // the flight keeps time with the clips: on the ground through the take-off's
+                // crouch, up with its downstroke, a surge with every beat, and down onto the
+                // feet as the landing touches down
+                const s = Math.min(1, mv.t) * FLIGHT_TIME;
+                D.figure.position.lerpVectors(mv.from, mv.to, flightTravel(s));
+                D.figure.position.y = flightHeight(s);
+                // the base sinks into the ground once the feet have left it, and is back before they land
+                sink = baseSink(s, FLIGHT_TIME);
                 // the landing clip starts so that its feet touch down as the flight ends
-                if ((1 - mv.t) * FLIGHT_TIME <= D.actions.land.getClip().duration) D.states.send("land");
-            }
+                const left = FLIGHT_TIME - s;
+                if (left <= LAND_TOUCHDOWN && D.states.send("land")) D.actions.land.time = LAND_TOUCHDOWN - left;
+            } else D.figure.position.lerpVectors(mv.from, mv.to, smooth(Math.min(1, mv.t)));
             if (mv.t >= 1) {
                 D.figure.position.copy(mv.to);
                 D.move = null;
+                if (mv.fly) this.dragonTouchdown();
                 this.faceAct();
                 sink = 0;
             }
         } else if (D.exit) {
-            // leaving the valley: climb and speed up along the way out
+            // leaving the valley: it takes off where it stands, then climbs away beat by beat,
+            // faster and faster
             const ex = D.exit;
             ex.t += dt;
-            const k = Math.max(0, ex.t - 0.3);
-            D.figure.position.copy(ex.from).addScaledVector(ex.away, k * k * 2.2);
-            D.figure.position.y = Math.min(1, ex.t * 1.5) * 0.6 + k * k * 1.2;
-            sink = Math.min(1, ex.t * 3);
+            const k = Math.max(0, ex.t - TAKEOFF_LAUNCH);
+            D.figure.position.copy(ex.from).addScaledVector(ex.away, k * k * 1.2);
+            D.figure.position.y = flightClimb(ex.t) + k * k * 0.3;
+            sink = baseSink(ex.t);
         } else if (!D.act && this.view) {
             // otherwise watch the nearest dwarf
             let best = null;
@@ -165,6 +236,8 @@ export const dragonMethods = {
                     best.d.figure.position,
                 );
         }
+        // what waited for the dragon to land plays out once the landing has settled
+        if (D.queue.length) this.dragonSettle();
         D.yaw = turnAngle(D.yaw, D.targetYaw, dt * 4);
         D.model.rotation.y = D.yaw;
         D.figure.getObjectByName("net").rotation.y = D.yaw;
@@ -204,8 +277,9 @@ export const dragonMethods = {
             D.model.position.x = Math.sin(t * 60) * 0.04 * D.hurt;
         }
 
-        if (D.fall > 0) this.dragonFall(dt);
-        else if (D.dimmed) {
+        if (D.fall > 0) {
+            if (!held) this.dragonFall(dt);
+        } else if (D.dimmed) {
             // a new game after a fallen dragon: light its eyes again
             D.dimmed = false;
             for (const mat of D.materials) if (mat.name === "Yellow") mat.emissiveIntensity = 1.4;
@@ -214,8 +288,8 @@ export const dragonMethods = {
 
     /**
      * Turns the dragon to the target of the attack it is making (and, for a bite, measures
-     * the lunge again). An attack can start while the dragon is still gliding or flying,
-     * which turns it along its way; it faces the target once it has landed.
+     * the lunge again). An attack can start while the dragon is still gliding, which turns
+     * it along its way; it faces the target once it has arrived. (One made in flight waits for the landing.)
      */
     faceAct() {
         const D = this.dragon;
@@ -421,7 +495,69 @@ export const dragonMethods = {
         this.dragon.states.send("roar");
     },
 
-    /** The dragon turns from the dwarves, beats its wings and flies up and out of the valley. */
+    /** Moves the dragon to `to`, flying or gliding. A move made while it is in the air waits until it has landed. */
+    moveDragon(to, fly) {
+        const D = this.dragon;
+        const start = () => {
+            D.move = { from: D.figure.position.clone(), to, t: 0, fly };
+            if (fly) D.states.send("takeoff");
+        };
+        if (!this.dragonAfterLanding(start)) start();
+    },
+
+    /**
+     * Whether what the board shows next waits for the dragon: while it is in the air, until
+     * its landing has settled (LAND_SETTLED), and while an attack that waited for the
+     * landing holds before its answer (see dragonSettle).
+     */
+    dragonHeld() {
+        const D = this.dragon;
+        return !!(D.move && D.move.fly) || this.time < D.holdUntil;
+    },
+
+    /**
+     * Runs `fn` once the dragon is down from its flight and the landing has settled, so a
+     * bite, a guard or the next move does not start in the air. Returns false when the
+     * dragon is on the ground already: then `fn` is the caller's to run at once. Whatever
+     * waits runs in the order it came, once the landing settles (see dragonSettle).
+     */
+    dragonAfterLanding(fn) {
+        const D = this.dragon;
+        if (!this.dragonHeld() && !D.queue.length) return false;
+        D.queue.push(fn);
+        return true;
+    },
+
+    /**
+     * Runs what waited for the dragon to land, in order, until one of them takes it up into
+     * the air again. An attack that waits for its answer (the dragon rearing or drawing
+     * breath, the dwarves taking aim) holds ANSWER_HOLD seconds before an answer that came
+     * while the dragon was still flying, so it is seen before the answer plays out.
+     */
+    dragonSettle() {
+        const D = this.dragon;
+        while (D.queue.length && !this.dragonHeld()) {
+            D.queue.shift()();
+            if (D.queue.length && this.pendingAttack) D.holdUntil = this.time + ANSWER_HOLD;
+        }
+    },
+
+    /** The feet hit the ground at the end of a flight: dust flies up around them, and the landing settles LAND_SETTLED - LAND_TOUCHDOWN seconds later. */
+    dragonTouchdown() {
+        const D = this.dragon;
+        D.holdUntil = this.time + LAND_SETTLED - LAND_TOUCHDOWN;
+        this.sparkBurst(D.figure.position.clone().setY(0.12), null, { color: "#9a8466", count: 32, speed: 1.9, size: 0.5, life: 1.3, dust: true });
+    },
+
+    /** Forgets a flight and whatever waited for it to land, when the board jumps to another position. */
+    dragonGrounded() {
+        const D = this.dragon;
+        D.move = null;
+        D.queue.length = 0;
+        D.holdUntil = 0;
+    },
+
+    /** The dragon turns from the dwarves, crouches and takes off, and climbs up and out of the valley beat by beat (see animateDragon). */
     dragonLeave() {
         const D = this.dragon;
         const from = D.figure.position.clone();
