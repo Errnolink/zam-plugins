@@ -130,8 +130,10 @@ const BITE_BLOCKED_LENGTH = 2.12;
 /**
  * What a blocked bite strikes, as measured on the board at contact. `at` is where the point
  * between the tips of the jaws (see mouthTip) stops: on the face of the Warden's shield, held
- * square in front of his chest, or on a weapon held up in both hands before a dwarf's face,
- * higher and further back. The rest shape the strike, on top of BITE_LUNGE: `forward` and
+ * square in front of his chest, or on the weapons a dwarf shoves out before his face (the
+ * Netter's crossed axes, the upper jaw in the V above the cross; the Archer's crossbow held
+ * across his face; see BITE_PARRY_CROSS in board/dwarves.js), higher and a little further
+ * back. The rest shape the strike, on top of BITE_LUNGE: `forward` and
  * `lift` move the body, `neck` the head's pivot and `pitch` the head, which comes up as the
  * jaws close to `jaw` (see stand), so the upper and lower teeth meet the guard nearly together.
  * The wrists stamp `stride` of their stride, and the blow rocks the body back by `rock`. The
@@ -139,7 +141,7 @@ const BITE_BLOCKED_LENGTH = 2.12;
  * level, as the neck would hook over the head if it came from further forward.
  */
 const BITE_GUARD_SHIELD = { at: V(0, 0.47, 1.27), forward: -0.4, lift: -0.04, neck: [0, -0.45, 0], pitch: 0.45, jaw: 0.5, stride: 0.4, rock: 0.18 };
-const BITE_GUARD_WEAPON = { at: V(0, 0.66, 1.5), forward: 0, lift: 0, neck: [0, -0.1, -0.1], pitch: 0.6, jaw: 0.35, stride: 1, rock: 0.12 };
+const BITE_GUARD_WEAPON = { at: V(0, 0.72, 1.37), forward: -0.1, lift: 0, neck: [0, -0.15, -0.05], pitch: 0.75, jaw: 0.35, stride: 0.7, rock: 0.15 };
 /** How long a blocked bite's teeth stay on the guard, stopped dead, before the blow throws the head off it. */
 const BITE_GUARD_STOP = 0.05;
 

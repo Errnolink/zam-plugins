@@ -26,6 +26,36 @@ const DIVE_ANGLE = 1.45;
 const BITE_GUARD_FROM = 0.2;
 const BITE_GUARD_TURN = -0.3;
 const BITE_GUARD_LEN = 0.75;
+// against a bite, a dwarf without a shield thrusts his weapons out in front of his face: the
+// upper arms reach forward and out, the forearms rise, and each hand turns its weapon so the
+// weapon's `axis` (in its own frame, from the grip to its head) runs through BITE_PARRY_CROSS.
+// An axe turns its blade outwards, away from the cross; the crossbow turns its broad side (`flat`) to
+// the dragon. For side s (1 left, -1 right) and the cross point, the dwarf faces +Z with his
+// left on +X, in metres above his base. The Netter's axes cross there in an X, heads up and
+// out; the Archer's crossbow runs across his face through it. It is where biteParried's jaws
+// stop (dragon-clips.js). The guard comes up with the cross BITE_PARRY_SHOVE nearer his face,
+// then he shoves it out to meet the jaws, which swings the weapon heads forward, arriving
+// BITE_PARRY_MEET seconds into the parry, just before the jaws (blockDwarf starts it at
+// BITE_FROM_REAR, they hit at BITE_CONTACT)
+const BITE_PARRY_UPPER = (s) => new THREE.Vector3(s * 0.5, -0.1, 0.86);
+const BITE_PARRY_FORE = (s) => new THREE.Vector3(-s * 0.05, 0.6, 0.8);
+const BITE_PARRY_CROSS = new THREE.Vector3(0, 0.62, 0.28);
+const BITE_PARRY_SHOVE = 0.035;
+const BITE_PARRY_MEET = 0.25;
+const BITE_PARRY_WEAPONS = {
+    "1H_Axe": { axis: new THREE.Vector3(0, 1, 0), blade: true },
+    "1H_Axe_Offhand": { axis: new THREE.Vector3(0, 1, 0), blade: true },
+    "2H_Crossbow": { axis: new THREE.Vector3(0, 0, 1), flat: new THREE.Vector3(0, 1, 0) },
+};
+
+/** The rotation that turns direction `a` to `b` and, about it, direction `c` (across `a`) as near to `d` as it goes. */
+function alignTurn(a, c, b, d) {
+    const frame = (x, y) => {
+        const z = new THREE.Vector3().crossVectors(x, y).normalize();
+        return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(z, x), z));
+    };
+    return frame(b, d).multiply(frame(a, c).invert());
+}
 
 export const dwarfMethods = {
     addDwarves(m) {
@@ -139,13 +169,14 @@ export const dwarfMethods = {
     /**
      * Dwarf i blocks: the Warden raises his shield, the others sweep their weapon up in both
      * hands. With `hold` (seconds) the guard stays up that long, e.g. while fire washes past.
-     * Against a `bite` the guard is up and still 0.25 s after this call, before the jaws
-     * arrive, and the Warden turns his shield shoulder in to meet them square.
+     * Against a `bite` the guard is up 0.25 s after this call, before the jaws arrive: the
+     * Warden turns his shield shoulder in to meet them square, the others cross their weapons
+     * before their face and shove them out to meet the jaws (see parryPose).
      */
     blockDwarf(i, hold = 0, bite = false) {
         const d = this.dwarves[i];
         if (!DWARF_SHIELD[i]) {
-            d.parry = { t: 0, len: 1 + hold };
+            d.parry = { t: 0, len: 1 + hold, bite };
             return;
         }
         if (bite) {
@@ -438,7 +469,8 @@ export const dwarfMethods = {
     /**
      * A dwarf without a shield blocks with its weapon: both hands sweep it up from low in
      * front to above the face, hold it there against the jaws, then let it down again.
-     * The pose goes on top of the idle clip.
+     * Against a bite (`bite`) he thrusts it out in front of his face instead, the axes
+     * crossed in an X (see BITE_PARRY_WEAPONS). The pose goes on top of the idle clip.
      */
     parryPose(d, dt) {
         const p = d.parry;
@@ -448,17 +480,49 @@ export const dwarfMethods = {
             return;
         }
         const weight = smooth(p.t / 0.12) * (1 - smooth((p.t - p.len + 0.3) / 0.3));
-        const up = smooth((p.t - 0.05) / 0.2);
+        // against a bite the guard is up within 0.17 s, then shoved out to meet the jaws (BITE_PARRY_MEET)
+        const up = p.bite ? smooth((p.t - 0.02) / 0.15) : smooth((p.t - 0.05) / 0.2);
         const facing = d.root.getWorldQuaternion(new THREE.Quaternion());
         for (const [side, s] of [
             ["l", 1],
             ["r", -1],
         ]) {
             // the character faces +Z with its left hand on +X; the forearms meet in front
-            const upper = new THREE.Vector3(s * 0.3, -0.3 + 0.8 * up, 0.85).normalize().applyQuaternion(facing);
-            const fore = new THREE.Vector3(-s * (0.4 + 0.15 * up), -0.2 + 1.05 * up, 0.9 - 0.65 * up).normalize().applyQuaternion(facing);
-            aimBone(d.bones["upperarm" + side], d.bones["lowerarm" + side], upper, weight);
-            aimBone(d.bones["lowerarm" + side], d.bones["wrist" + side], fore, weight);
+            const upper = new THREE.Vector3(s * 0.3, -0.3 + 0.8 * up, 0.85);
+            const fore = new THREE.Vector3(-s * (0.4 + 0.15 * up), -0.2 + 1.05 * up, 0.9 - 0.65 * up);
+            // against a bite the arms sweep from low in front out to the X instead
+            if (p.bite) {
+                upper.set(s * 0.3, -0.3, 0.85).normalize().lerp(BITE_PARRY_UPPER(s).normalize(), up);
+                fore.set(-s * 0.4, -0.2, 0.9).normalize().lerp(BITE_PARRY_FORE(s).normalize(), up);
+            }
+            aimBone(d.bones["upperarm" + side], d.bones["lowerarm" + side], upper.normalize().applyQuaternion(facing), weight);
+            aimBone(d.bones["lowerarm" + side], d.bones["wrist" + side], fore.normalize().applyQuaternion(facing), weight);
+            const weapon = p.bite && d.bones["handslot" + side].children.find((o) => BITE_PARRY_WEAPONS[o.name]);
+            if (!weapon) continue;
+            // the hand turns the weapon into the guard as it rises, from the grip through the cross
+            // point; turning the hand moves the grip a little, so it aims twice
+            const grip = BITE_PARRY_WEAPONS[weapon.name];
+            const hand = d.bones["hand" + side];
+            const slot = d.bones["handslot" + side];
+            const before = hand.quaternion.clone();
+            const shove = smooth((p.t - BITE_PARRY_MEET + 0.12) / 0.12);
+            const cross = d.root.localToWorld(BITE_PARRY_CROSS.clone().setZ(BITE_PARRY_CROSS.z - BITE_PARRY_SHOVE * (1 - shove)).divideScalar(d.root.scale.x));
+            for (let pass = 0; pass < 2; pass++) {
+                const held = weapon.getWorldQuaternion(new THREE.Quaternion());
+                const at = slot.getWorldPosition(new THREE.Vector3());
+                const axis = grip.axis.clone().applyQuaternion(held);
+                const toward = cross.clone().sub(at).normalize();
+                // an axe's blade lies off its handle, towards the middle of the mesh
+                const [across, goal] = grip.blade
+                    ? [weapon.getWorldPosition(new THREE.Vector3()).sub(at), new THREE.Vector3(-s, 0.3, 0).applyQuaternion(facing)]
+                    : [grip.flat.clone().applyQuaternion(held), new THREE.Vector3(0, 0, 1).applyQuaternion(facing)];
+                const turn = alignTurn(axis, across.addScaledVector(axis, -across.dot(axis)).normalize(), toward, goal);
+                const handWorld = hand.getWorldQuaternion(new THREE.Quaternion());
+                hand.quaternion.copy(hand.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(turn).multiply(handWorld));
+                hand.updateWorldMatrix(false, true);
+            }
+            hand.quaternion.copy(before.slerp(hand.quaternion, weight * up));
+            hand.updateWorldMatrix(false, true);
         }
     },
 

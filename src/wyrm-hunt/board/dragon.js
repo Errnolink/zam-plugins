@@ -401,7 +401,7 @@ export const dragonMethods = {
             D.blockedBites ??= { shield: D.actions.biteBlocked, weapon: D.actions.biteParried };
             if (D.states.current !== "biteBlocked") D.actions.biteBlocked = D.blockedBites[DWARF_SHIELD[target] ? "shield" : "weapon"];
             // the guard goes up as the dragon draws back to strike, straight away after a rear,
-            // and is up and still by the time the jaws arrive (see blockDwarf)
+            // and is up by the time the jaws arrive (see blockDwarf)
             events.push({ at: BITE_FROM_REAR, run: () => this.blockDwarf(target, 0, true) });
             events.push({
                 at: BITE_CONTACT,
