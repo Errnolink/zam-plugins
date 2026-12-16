@@ -6,7 +6,7 @@ import { turnAngle, yawTowards, smooth, hexCentre } from "./geometry.js";
 import { fireReactions } from "./fire.js";
 import { DWARF_IDLE, buildDragon, buildNet, miniBase, mouthTip, DWARF_HEIGHT } from "./models.js";
 import { bakeClip } from "../anim/bake.js";
-import { BITE_CONTACT, BITE_FROM_REAR, BITE_RELEASE, CLIP_START_AFTER, DRAGON_CLIPS, FALL_IMPACT, FALL_TIME } from "../anim/dragon-clips.js";
+import { BITE_CONTACT, BITE_FROM_REAR, BITE_RELEASE, CLIP_START_AFTER, DRAGON_CLIPS, FALL_IMPACT, FALL_TIME, biteThrash } from "../anim/dragon-clips.js";
 import { dragonStates } from "../anim/dragon-states.js";
 
 /** How long a flight from hex to hex takes, in seconds. */
@@ -273,7 +273,7 @@ export const dragonMethods = {
         if (d) D.targetYaw = yawTowards(D.figure.position, d.figure.position);
     },
 
-    /** Draws back with jaws open, holding until the bite is resolved. */
+    /** Coils to bite: sinks back and low with the neck drawn back and the jaws open, holding until the bite is resolved. */
     dragonRear(target) {
         // it turns to the dwarf it means to bite while the dwarves decide whether to block
         this.faceDwarf(target);
@@ -282,17 +282,29 @@ export const dragonMethods = {
     },
 
     /**
-     * Lunges at dwarf `target`. A blocked bite meets the dwarf's shield or weapon: the dwarf
-     * raises it as the jaws arrive and the dragon recoils. Otherwise the jaws close on the
-     * dwarf, the dragon shakes him in its thrash and throws him back as it lets go. Both
-     * happen on the bite's own clock (see animateDragon), so the dwarf reacts only when the
-     * teeth arrive. Returns the seconds until they do.
+     * Strikes at dwarf `target`. A blocked bite meets the dwarf's shield or weapon: the dwarf
+     * raises it as the dragon strikes, is shoved back when the jaws hit it, and the dragon
+     * recoils. Otherwise the jaws close on the dwarf, the dragon swings him in its thrash and
+     * throws him back as it lets go. Both happen on the bite's own clock (see animateDragon),
+     * so the dwarf reacts only when the teeth arrive. Returns the seconds until the bite is
+     * done with the dwarf: until the jaws meet the shield, or let go of a bitten dwarf.
      */
     resolveBite(target, blocked, dmg) {
         const D = this.dragon;
-        // an already rearing dragon goes straight into the lunge
+        // a dragon already coiled in its rear strikes at once, skipping the bite's own charge
         const t = D.act && D.act.kind === "rear" ? BITE_FROM_REAR : 0;
-        const events = [];
+        const events = [
+            {
+                // the wrists stamp down a stride ahead as the jaws land: dust puffs up under each claw
+                at: BITE_CONTACT,
+                run: () => {
+                    for (const claw of [D.bones.ClawL, D.bones.ClawR]) {
+                        const at = claw.getWorldPosition(new THREE.Vector3()).setY(D.figure.position.y + 0.05);
+                        this.sparkBurst(at, null, { color: "#9a8466", count: 10, speed: 1.1, size: 0.3, life: 0.9, dust: true });
+                    }
+                },
+            },
+        ];
         if (blocked) {
             // the shield comes up while the jaws are on their way
             events.push({ at: BITE_CONTACT - 0.25, run: () => this.blockDwarf(target) });
@@ -313,7 +325,8 @@ export const dragonMethods = {
                 at: BITE_CONTACT,
                 run: () => {
                     this.playDwarf(target, "Hit_A", { then: DWARF_IDLE[target] });
-                    this.shakeDwarf(target, BITE_RELEASE - BITE_CONTACT);
+                    // held in the jaws, he swings with the thrash until they let go
+                    this.shakeDwarf(target, BITE_RELEASE - BITE_CONTACT, (s) => biteThrash(BITE_CONTACT + s));
                     this.popText(this.dwarves[target].figure, DWARF_HEIGHT + 0.3, "-" + dmg, "hurt");
                 },
             });
@@ -322,7 +335,7 @@ export const dragonMethods = {
         this.faceDwarf(target);
         D.act = { kind: "bite", t, blocked, events, target };
         D.states.send(blocked ? "biteBlocked" : "bite");
-        return BITE_CONTACT - t;
+        return (blocked ? BITE_CONTACT : BITE_RELEASE) - t;
     },
 
     /** The far end of a fire burst in direction `dir` (an index into the six hex directions), on the ground. */
