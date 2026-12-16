@@ -45,16 +45,14 @@ API an SVG decoration simply doesn't show.
 
 ## Stock decorations and stores
 
-Each row has an **Or pick one:** strip. The avatar row has built-in
-headwear (Santa hat, Birthday hat, Fedora, Crown, and Cat ears, drawn at
-twice the avatar's size so it has room), which works offline.
-
-Everything else comes from **decoration stores**: a store is an
-`index.json` listing decorations, hosted anywhere over https (a GitHub
-repo works). The official **Zam decorations** store is
-[`decorations/`](../../decorations) in this repo: Christmas lights for the
-top and bottom frames, and the Snowfall and Santa's sleigh effects (smooth
-animated SVGs). New items there show up without a plugin update.
+Each row has an **Or pick one:** strip of decorations from
+**decoration stores**: a store is an `index.json` listing decorations,
+hosted anywhere over https (a GitHub repo works). The official **Zam
+decorations** store is [`decorations/`](../../decorations) in this repo:
+headwear for avatars (Santa hat, Birthday hat, Fedora, Crown, and Cat
+ears, drawn at twice the avatar's size so it has room), Christmas lights
+for the top and bottom frames, and the Snowfall and Santa's sleigh effects
+(smooth animated SVGs). New items there show up without a plugin update.
 
 Add other stores under **Decoration stores** in this plugin's settings,
 by the URL of their `index.json`. Third-party stores are run by whoever
