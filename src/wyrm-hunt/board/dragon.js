@@ -180,8 +180,8 @@ export const dragonMethods = {
         // the Netter's net is on the dragon now, no longer on his back
         const roll = this.dwarves[2].root.getObjectByName("net-roll");
         if (roll) roll.visible = !netted;
-        // a dragon in the air dies only once it has landed, with the blow that felled it (see dragonAfterLanding)
-        const held = this.dragonHeld();
+        // a dragon in the air dies only once it has landed, with the blow that felled it, which comes after whatever else waited for the landing (see dragonAfterLanding)
+        const held = this.dragonWaiting();
         // a fallen dragon lies still
         if (D.fall > 0 && !held && D.states.send("fall") && D.fall >= FALL_TIME) D.actions.fall.time = D.actions.fall.getClip().duration;
         D.mixer.update(dt);
@@ -568,6 +568,11 @@ export const dragonMethods = {
     dragonHeld() {
         const D = this.dragon;
         return !!(D.move && D.move.fly) || this.time < D.holdUntil;
+    },
+
+    /** Whether anything still waits for the dragon to land (see dragonAfterLanding): the closing scene of a game starts only after it. */
+    dragonWaiting() {
+        return this.dragonHeld() || this.dragon.queue.length > 0;
     },
 
     /**

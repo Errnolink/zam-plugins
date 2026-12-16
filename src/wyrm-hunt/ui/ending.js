@@ -20,12 +20,20 @@ export function scheduleEnding(g) {
     armEnding(g);
 }
 
-/** Waits until ui.endingAt, which moves later when the winning move waits for the dragon to land (see playFx), then shows the result. */
+/**
+ * Shows the result at ui.endingAt. The winning move may wait for the dragon to land first
+ * (see Board.play): then the result waits until its scene has started, which moves
+ * ui.endingAt later (see playFx).
+ */
 function armEnding(g) {
-    endingTimer = setTimeout(() => {
-        if (ui.endingAt > performance.now()) armEnding(g);
-        else if (view.gid === g.gid) showEnding(resultOf(g));
-    }, Math.max(0, ui.endingAt - performance.now()));
+    const waiting = () => ui.endingAt > performance.now() || (ui.board3d && ui.board3d.dragonWaiting());
+    endingTimer = setTimeout(
+        () => {
+            if (waiting()) armEnding(g);
+            else if (view.gid === g.gid) showEnding(resultOf(g));
+        },
+        Math.min(500, Math.max(0, ui.endingAt - performance.now())),
+    );
 }
 
 export function cancelEnding() {
