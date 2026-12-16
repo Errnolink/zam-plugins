@@ -88,25 +88,34 @@ function shake(rig, t, size, speed = 38) {
     rig.bend(["Spine009", "SkullControl"], Y, 0.5 * size * Math.sin(t * speed + 1));
 }
 
+/**
+ * Standing watch, chest out and head held high and still. It takes two slow, deep breaths a
+ * loop, the chest swelling as it draws in (1.65 s) and settling as it breathes out (1.35 s),
+ * and glances deliberately to its right and then its left, holding each look: the head turns
+ * first and the neck and shoulders follow it round, the weight shifting onto that side, so the
+ * head stays locked on what it looks at while the body comes round under it. The tail barely
+ * stirs. Loops every 6 s.
+ */
 export const idle = {
     name: "idle",
     duration: 6,
     loop: true,
     pose(t, rig) {
-        const turn = (t / 6) * Math.PI * 2;
-        // three slow breaths per loop
-        const breath = 0.5 - 0.5 * Math.cos(turn * 3);
-        const sway = Math.sin(turn);
-        // the head watches: a slow glance to one side and the other, held a moment each time
-        const glance = keys(t, [[0.4, 0], [1.1, 1], [2.3, 1], [3.1, -0.7], [4.4, -0.7], [5.3, 0]]);
+        // deeper than the stance's breathing (breath 1): the chest swells and lifts with each one
+        const breath = 1.6 * keys(t % 3, [[0, 0], [1.65, 1], [3, 0]]);
+        // the look, to its right and then its left; the neck lags the head, and the shoulders the neck
+        const look = (lag) => keys(t - lag, [[0.9, 0], [1.6, -1], [2.9, -1], [3.8, 0.85], [4.9, 0.85], [5.6, 0]]);
         stand(rig, {
             breath,
-            sway,
-            neck: [0.04 * glance, 0.015 * breath, -0.02 * Math.abs(glance)],
-            head: { yaw: 0.26 * glance, pitch: 0.04 * breath, roll: -0.06 * glance },
-            jaw: 0.05 * breath,
+            pitch: 0.02,
+            yaw: 0.06 * look(0.2),
+            sway: 0.3 * look(0.25),
+            neck: [0.06 * look(0.1), 0.04 + 0.008 * breath, -0.015 * Math.abs(look(0.1))],
+            rise: 0.03,
+            head: { yaw: 0.3 * look(0), pitch: 0.06 },
+            jaw: 0.025 * (1.6 - breath),
         });
-        rig.tail({ wave: turn * 2, waveSize: 0.05 });
+        rig.tail({ wave: (t / 6) * Math.PI * 2, waveSize: 0.035 });
     },
 };
 
@@ -289,28 +298,43 @@ export const roar = {
     },
 };
 
-/** Recoiling from a wound: a jolt back with the head thrown up and aside, a shudder, then settling. */
+/**
+ * Recoiling from a wound: the blow rocks the whole body back and up on its haunches in a
+ * snap (by 0.07 s), the head and stiff neck carried back with it, jaws open in a snarl of
+ * pain; it hangs there a moment, then its weight swings it forward past where it stood
+ * (0.42 s), back once more, smaller, and it settles (0.8 s). The head trails the body by a
+ * beat and the tail by two, so the jolt runs through it from the shoulders out.
+ */
 export const hurt = {
     name: "hurt",
-    duration: 0.7,
+    duration: 0.8,
     loop: false,
     pose(t, rig) {
-        const hit = keys(t, [[0, 0], [0.08, 1], [0.25, 0.8], [0.7, 0]]);
+        const jolt = (lag) => keys(t - lag, [[0, 0], [0.07, 1], [0.18, 0.9], [0.42, -0.28], [0.62, 0.08], [0.8, 0]]);
+        const hit = jolt(0);
+        const head = jolt(0.04);
         stand(rig, {
-            forward: -0.1 * hit,
+            forward: -0.11 * hit,
             pitch: 0.1 * hit,
-            neck: [0.05 * hit, 0.06 * hit, -0.12 * hit],
-            head: { pitch: 0.45 * hit, yaw: 0.25 * hit, roll: -0.3 * hit },
-            jaw: 0.7 * hit,
+            // the legs give a little under the blow
+            lift: -0.015 * Math.abs(hit),
+            roll: 0.03 * hit,
+            breath: 0.5 * Math.max(0, hit),
+            neck: [0.02 * head, 0.03 * head, -0.07 * head],
+            head: { pitch: 0.22 * head, yaw: 0.12 * head },
+            jaw: keys(t, [[0, 0], [0.08, 0.75], [0.3, 0.55], [0.6, 0.05], [0.8, 0]]),
+            // the tail comes up off the ground as the hips are thrown back over it
+            tail: TAIL_PATH.map(([x, y, z], i) => V(x, y + 0.08 * Math.max(0, hit) * Math.min(1, i / 2), z)),
         });
-        shake(rig, t, 0.07 * keys(t, [[0.08, 0], [0.12, 1], [0.45, 0]]), 34);
-        rig.tail({ sway: 0.1 * hit });
+        rig.tail({ sway: 0.08 * jolt(0.1) });
     },
 };
 
 /** How long the dragon's death takes, in seconds, and when its body hits the ground (the board raises dust then). */
 export const FALL_TIME = 3.6;
 export const FALL_IMPACT = 1.8;
+/** When its head hits the ground, a beat after the body (the board raises a second puff of dust there). */
+export const FALL_HEAD_DOWN = FALL_IMPACT + 0.06;
 
 /**
  * Where the dead dragon's tail lies (model frame), point for point with the stance's
@@ -456,7 +480,7 @@ export const fall = {
         // flops down over the neck as that curls in under it
         deadCurl(rig, {
             wings: [keys(t, [[1.3, 0], [I - 0.04, 1]]), keys(t, [[1.3, 0], [I, 0.2], [I + 0.35, 0.55], [I + 0.75, 1]])],
-            drop: keys(t, [[1.45, 0], [I + 0.06, 1]]),
+            drop: keys(t, [[1.45, 0], [FALL_HEAD_DOWN, 1]]),
             curl: keys(t, [[I + 0.1, 0], [I + 0.7, 1]]),
             neck,
             rise,
@@ -471,33 +495,42 @@ export const fall = {
 export const GUARD_COVERED = 0.32;
 
 /**
- * Guarding: the dragon lurches back first, rearing, then tucks its head down and folds its
- * wings across its front like a cloak, the right wing over the left, so the blow meets
- * membrane instead of face (covered by GUARD_COVERED). It opens up again from 0.92 s. The
- * wrists meet in front of the chest, the right one just over the left, the elbows out to the
- * sides, and the fingers hang down and out, so the membranes overlap without passing through
- * each other.
+ * Guarding: the dragon lurches back hard, rearing and sinking onto its haunches (by 0.12 s),
+ * then tucks its head down and folds its wings across its front like a cloak, the right wing
+ * over the left, so the blow meets membrane instead of face (covered by GUARD_COVERED). The
+ * blow drives it back a little further and it braces against it, then holds firm and still.
+ * It opens up again from 0.92 s and settles back onto its wrists slowly, its weight rocking
+ * it a little past the stance before it comes to rest (1.5 s). The wrists meet in front of
+ * the chest, the right one just over the left, the elbows out to the sides, and the fingers
+ * hang down and out, so the membranes overlap without passing through each other.
  */
 export const guard = {
     name: "guard",
-    duration: 1.4,
+    duration: 1.5,
     loop: false,
     pose(t, rig) {
         const cover = keys(t, [[0.12, 0], [GUARD_COVERED, 1], [0.92, 1], [1.32, 0]]);
         // the fingers drop once the wrists are up, and fold back once the wrists have swung out again
         const drape = keys(t, [[0.2, 0], [0.36, 1], [0.94, 1], [1.12, 0]]);
-        // first a startled lurch back, rearing, before the wings come up
-        const lurch = keys(t, [[0, 0], [0.14, 1], [0.5, 0.6], [1.0, 0]]);
+        // first a startled lurch back, rearing and sinking, before the wings come up; it holds
+        // there behind its wings, and settles slowly once they open, rocking a little past the stance
+        const lurch = keys(t, [[0, 0], [0.12, 1], [0.22, 1.06], [0.4, 0.8], [0.92, 0.72], [1.15, 0.25], [1.36, -0.05], [1.5, 0]]);
+        // the blow lands on the closed wings: it is driven back and braces against it
+        const brace = keys(t, [[GUARD_COVERED - 0.02, 0], [GUARD_COVERED + 0.05, 1], [GUARD_COVERED + 0.25, 0.3], [GUARD_COVERED + 0.5, 0]]);
         // the head stays tucked until the wings have opened again
         const tuck = keys(t, [[0.1, 0], [0.27, 1], [1.07, 1], [1.32, 0]]);
         stand(rig, {
-            forward: -0.25 * lurch,
-            pitch: 0.2 * lurch + 0.12 * cover,
+            forward: -0.25 * lurch - 0.05 * brace,
+            pitch: 0.2 * lurch + 0.12 * cover + 0.03 * brace,
+            lift: -0.03 * lurch - 0.015 * brace,
+            breath: 0.6 * Math.max(0, lurch),
             // the tall neck folds down, so the head hides behind the closed wings
-            neck: [0, 0.08 * lurch - 0.4 * tuck, -0.06 * lurch - 0.22 * tuck],
+            neck: [0, 0.08 * lurch - 0.4 * tuck, -0.06 * lurch - 0.22 * tuck - 0.03 * brace],
             rise: -0.2 * tuck,
             head: { pitch: 0.3 * lurch * (1 - tuck) - 0.6 * tuck },
-            jaw: 0.3 * lurch,
+            jaw: 0.3 * Math.max(0, lurch),
+            // the tail comes up off the ground as the hips are thrown back over it
+            tail: TAIL_PATH.map(([x, y, z], i) => V(x, y + 0.08 * Math.max(0, lurch) * Math.min(1, i / 2), z)),
         });
         const m = rig.mid;
         // the wrists swing out and up around the head, meet in front of it (the right one over
@@ -508,7 +541,8 @@ export const guard = {
         };
         for (const [side, s] of SIDES) {
             const [down, out, closed] = wrists[side];
-            const at = V(...keys(t, [[0.12, down], [0.22, out], [GUARD_COVERED, closed], [0.92, closed], [1.07, out], [1.14, out], [1.32, down]]));
+            // the blow drives the closed wings back with the body
+            const at = V(...keys(t, [[0.12, down], [0.22, out], [GUARD_COVERED, closed], [0.92, closed], [1.07, out], [1.14, out], [1.32, down]])).add(V(0, 0, -0.05 * brace));
             // the fingers swing from their folded stance to hanging down, and back
             const hang = (i) => V(s * (0.05 + i * 0.13), -0.6, 0.35 - i * 0.1).normalize();
             const fingers = (i) => rig.foldedFinger(side, i).lerp(hang(i), drape);
