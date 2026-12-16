@@ -35,9 +35,9 @@ to try: `avatar_decoration.png` (animated), `profile_effects.png` (animated),
 
 Under the avatar decoration row there is an **Or pick one:** strip with
 built-in decorations: Santa hat, Birthday hat, Fedora, Crown, and Cat ears.
-Clicking one renders it to a 512x512 PNG in the browser and uploads it like
-any other avatar decoration. Each stock item is uploaded once and reused
-after that.
+Clicking one uploads its built-in 512x512 PNG like any other avatar
+decoration, drawn at twice the avatar's size so the headwear has room. Each
+stock item is uploaded once per account and reused after that.
 
 ## What other people see
 
