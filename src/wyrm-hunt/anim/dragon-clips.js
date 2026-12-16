@@ -509,20 +509,20 @@ function braceTremor(t) {
  * braceTremor); `dip` is the jolt of the stomps as it reaches the shoulders, the neck and the
  * head, one after another, and `roll` the weight leaning between the arms (see braceStomps).
  */
-function firePose(rig, { lock = 1, plant = lock, raise = 0, steps, roll = 0, draw = 0, deep = 0, thrust = 0, recoil = 0, breath = 0, shiver = [0, 0], jaw = 0, dip = [0, 0, 0] }) {
+function firePose(rig, { lock = 1, plant = lock, raise = 0, steps, roll = 0, draw = 0, deep = 0, thrust = 0, low = 0, recoil = 0, breath = 0, shiver = [0, 0], jaw = 0, dip = [0, 0, 0] }) {
     lockDown(rig, {
         lock,
         plant,
         raise,
         steps,
         roll,
-        forward: -0.05 * draw - 0.025 * draw * breath - 0.06 * deep + 0.14 * thrust - 0.035 * recoil,
+        forward: -0.05 * draw - 0.025 * draw * breath - 0.06 * deep + 0.14 * thrust - 0.18 * low - 0.035 * recoil,
         lift: 0.02 * draw * breath + 0.02 * deep - 0.02 * recoil - 0.03 * dip[0],
-        pitch: 0.04 * draw + 0.05 * deep - 0.06 * thrust + 0.02 * recoil - 0.03 * dip[0],
+        pitch: 0.04 * draw + 0.05 * deep - 0.06 * thrust + 0.03 * low + 0.02 * recoil - 0.03 * dip[0],
         breath: draw * (0.4 + 0.6 * breath) + 0.6 * deep,
-        neck: [0, 0.09 * draw + 0.05 * deep - 0.3 * thrust - 0.04 * dip[1], -0.16 * draw - 0.1 * deep + 0.42 * thrust],
-        rise: 0.06 * draw - 0.22 * thrust,
-        head: { pitch: 0.1 * deep + 0.31 * thrust - 0.08 * dip[2], yaw: 0.026 * lock },
+        neck: [0, 0.09 * draw + 0.05 * deep - 0.3 * thrust - 0.45 * low - 0.04 * dip[1], -0.16 * draw - 0.1 * deep + 0.42 * thrust],
+        rise: 0.06 * draw - 0.22 * thrust + 0.2 * low,
+        head: { pitch: 0.1 * deep + 0.31 * thrust + 0.05 * low - 0.08 * dip[2], yaw: 0.026 * lock },
         jaw,
         chest: { pitch: 0.08 * draw * breath + 0.06 * deep + 0.005 * shiver[0], roll: 0.006 * shiver[1] },
     });
@@ -563,11 +563,15 @@ export const BREATHE_FIRE = BREATHE_FROM_INHALE + 0.3;
 /** Until when the head holds still on the line of fire (the flames last 1.3 s). */
 const BREATHE_HELD = BREATHE_FIRE + 1.16;
 
-/** Where the mouth holds while the fire pours, per rig: where the strike brings it at BREATHE_FIRE. */
+/** Where the mouth holds while the fire pours, per rig and breath ("far" or "close"): where the strike brings it at BREATHE_FIRE. */
 const fireMouths = new WeakMap();
 
-/** One frame of breathe at time t, the mouth held where it breathes from by `pin` (0..1). */
-function breathePose(t, rig, pin) {
+/**
+ * One frame of a breath of fire at time t, the mouth held where it breathes from by `pin`
+ * (0..1). The far breath (`close` false) drives the neck out along the line; the close one
+ * drops the head low instead, the mouth well short of a dwarf on the next hex.
+ */
+function breathePose(t, rig, pin, close) {
     const B = BREATHE_FROM_INHALE;
     const F = BREATHE_FIRE;
     const H = BREATHE_HELD;
@@ -579,7 +583,8 @@ function breathePose(t, rig, pin) {
     const draw = keys(t, [[0, 0], [B, 1], [B + 0.16, 1], [B + 0.28, 0]]);
     // the wind-up: a deeper draw, then the strike drives the neck out along the line
     const deep = keys(t, [[B, 0], [B + 0.16, 1], [B + 0.28, 0]]);
-    const thrust = keys(t, [[B + 0.15, 0], [F, 1], [H, 1], [H + 0.5, 0]]);
+    const strike = keys(t, [[B + 0.15, 0], [F, 1], [H, 1], [H + 0.5, 0]]);
+    const thrust = close ? 0 : strike;
     // the blast shoves the shoulders back into the brace, and they shiver with the strain while it pours
     const recoil = keys(t, [[F, 0], [F + 0.1, 1], [F + 0.28, 0.8], [H, 0.6], [H + 0.3, 0]]);
     const strain = keys(t, [[F + 0.08, 0], [F + 0.23, 1], [H - 0.15, 1], [H, 0]]);
@@ -590,6 +595,7 @@ function breathePose(t, rig, pin) {
         draw,
         deep,
         thrust,
+        low: close ? strike : 0,
         recoil,
         breath: keys(t, [[BREATHE_STOMPS.R, 0], [B, 0.5]]),
         shiver: [strain * braceTremor(t), strain * braceTremor(t + 0.53)],
@@ -597,16 +603,19 @@ function breathePose(t, rig, pin) {
         jaw: keys(t, [[0, 0], [B, 0.38], [B + 0.16, 0.3], [F, 1], [H - 0.05, 1], [H + 0.25, 0]]),
     });
     if (pin > 0) {
-        if (!fireMouths.has(rig)) {
+        if (!fireMouths.has(rig)) fireMouths.set(rig, {});
+        const held = fireMouths.get(rig);
+        const which = close ? "close" : "far";
+        if (!held[which]) {
             rig.reset();
-            breathePose(BREATHE_FIRE, rig, 0);
-            fireMouths.set(rig, rig.mouth());
+            breathePose(BREATHE_FIRE, rig, 0, close);
+            held[which] = rig.mouth();
             rig.reset();
-            return breathePose(t, rig, pin);
+            return breathePose(t, rig, pin, close);
         }
-        rig.reach(fireMouths.get(rig), pin);
+        rig.reach(held[which], pin);
     }
-    rig.tail({ sway: -0.05 * thrust - 0.03 * recoil + 0.05 * (braceJolt(t, BREATHE_STOMPS.L, 0.06, 0.6) - braceJolt(t, BREATHE_STOMPS.R, 0.06, 0.6)) });
+    rig.tail({ sway: -0.05 * strike - 0.03 * recoil + 0.05 * (braceJolt(t, BREATHE_STOMPS.L, 0.06, 0.6) - braceJolt(t, BREATHE_STOMPS.R, 0.06, 0.6)) });
 }
 
 /**
@@ -625,7 +634,24 @@ export const breathe = {
     duration: BREATHE_HELD + 0.6,
     loop: false,
     pose(t, rig) {
-        breathePose(t, rig, keys(t, [[BREATHE_FIRE - 0.06, 0], [BREATHE_FIRE, 1], [BREATHE_HELD, 1], [BREATHE_HELD + 0.2, 0]]));
+        breathePose(t, rig, keys(t, [[BREATHE_FIRE - 0.06, 0], [BREATHE_FIRE, 1], [BREATHE_HELD, 1], [BREATHE_HELD + 0.2, 0]]), false);
+    },
+};
+
+/**
+ * Breathing fire at a dwarf on the next hex. The same stomps, charge and timings as breathe
+ * (the board plays it for the breathe state, and an inhale hands over to it the same way), but
+ * instead of driving the neck out it stays drawn back over its haunches and strikes down: the
+ * neck curls low and the jaws come to rest about 0.83 m ahead and 0.82 m up, half a metre short
+ * of the dwarf's guard, aimed about 25° down the line at its middle. It holds there while the
+ * fire pours (BREATHE_FIRE to 2.06 s).
+ */
+export const breatheClose = {
+    name: "breatheClose",
+    duration: BREATHE_HELD + 0.6,
+    loop: false,
+    pose(t, rig) {
+        breathePose(t, rig, keys(t, [[BREATHE_FIRE - 0.06, 0], [BREATHE_FIRE, 1], [BREATHE_HELD, 1], [BREATHE_HELD + 0.2, 0]]), true);
     },
 };
 
@@ -1257,4 +1283,4 @@ export const land = {
     },
 };
 
-export const DRAGON_CLIPS = [idle, rear, bite, biteBlocked, biteParried, inhale, breathe, roar, hurt, fall, guard, takeoff, fly, land];
+export const DRAGON_CLIPS = [idle, rear, bite, biteBlocked, biteParried, inhale, breathe, breatheClose, roar, hurt, fall, guard, takeoff, fly, land];

@@ -37,12 +37,17 @@ export function fireReactions(blocked) {
     return blocked.map((b, i) => (!b ? "hit" : i < blocked.length - 1 ? "duck" : "deflect"));
 }
 
+/** How near the mouth a guard's face must be (metres along the ground) for the flame to strike it square and splash, instead of parting around the dwarf as it comes. */
+const CLOSE_GUARD = 1.0;
+
 /**
  * A short burst of fire particles from the dragon's mouth towards `to`. Each particle leaves
  * from wherever the mouth is when it is emitted, so the stream stays attached to the head as
  * it moves. Particles start small and white-hot and grow, redden and fade as they travel.
  * Fire passes straight over a dwarf lying flat; at a dwarf who turns it aside it parts and
- * flows on in two streams on either side of him.
+ * flows on in two streams on either side of him. A guard held up right in front of the mouth
+ * takes the flame square on its face instead: it piles up there and splashes out across it,
+ * sideways and up, before it flows on past him in the two streams.
  */
 export class FireBurst {
     constructor(scene, texture) {
@@ -81,19 +86,35 @@ export class FireBurst {
 
     /**
      * Starts a burst. `mouth` returns where the mouth is now; `blockers` are the dwarves in the
-     * way, as { pos, duck } (duck: lying flat under it).
+     * way, as { pos, duck, reach } (duck: lying flat under it; reach: how far in front of him
+     * his guard's face is). With `via` the burst runs first to that point (where it strikes a
+     * dwarf right in front of the dragon: his guard's face, or his body) and on from there to `to`.
      */
-    start(mouth, to, blockers = []) {
+    start(mouth, to, blockers = [], via = null) {
         this.mouth = mouth;
         const from = mouth();
         this.dir = to.clone().sub(from);
-        const len = this.dir.length();
+        let len = this.dir.length();
         const along = this.dir.clone().setY(0).normalize();
         const side = new THREE.Vector3(-along.z, 0, along.x);
-        // where along the burst (0 at the mouth, 1 at its end) each blocker stands, and how far to its side
+        // `at(h)`: where along the burst (0 at the mouth, 1 at its end) it passes h metres from the mouth along the ground
+        let at = (h) => h / len;
+        this.legs = null;
+        if (via) {
+            const first = via.clone().sub(from);
+            const rest = to.clone().sub(via);
+            this.legs = { first: first.clone().normalize(), rest: rest.clone().normalize(), length: first.length() };
+            len = first.length() + rest.length();
+            const viaH = first.clone().setY(0).dot(along);
+            const restH = Math.max(0.1, Math.hypot(this.legs.rest.x, this.legs.rest.z));
+            at = (h) => (h <= viaH ? (h / viaH) * this.legs.length : this.legs.length + (h - viaH) / restH) / len;
+        }
+        // where along the burst each blocker stands and his guard's face is, and how far to its side
         this.blockers = blockers.map((b) => {
             const rel = b.pos.clone().sub(from).setY(0);
-            return { at: rel.dot(along) / len, off: rel.dot(side), duck: b.duck };
+            const h = rel.dot(along);
+            const face = h - (b.reach || 0);
+            return { at: at(h), face: at(face), close: !b.duck && !!b.reach && face < CLOSE_GUARD, off: rel.dot(side), duck: b.duck };
         });
         this.len = len;
         this.lastAge.fill(2);
@@ -129,9 +150,25 @@ export class FireBurst {
             const along = age * 1.05;
             let lateral = sx * spread;
             let rise = 0;
+            // how far along the burst the particle is: as far as its age takes it, unless a guard holds it up
+            let travel = along;
             for (const b of this.blockers) {
                 // the flame goes straight over a dwarf lying flat
                 if (b.duck) continue;
+                if (b.close) {
+                    // it strikes the guard's face: slowed hard there, it piles up and splashes out
+                    // across the face, sideways and up, then flows on past him in two streams
+                    const past = (along - b.face) * this.len;
+                    if (past <= 0) continue;
+                    travel = b.face + (past * (0.25 + 0.75 * Math.min(1, past / 0.6))) / this.len;
+                    const part = Math.min(1, past / 0.1);
+                    const clear = (0.42 + Math.max(0, along - b.at) * this.len * 0.35) * part;
+                    const rel = lateral - b.off;
+                    const dir = rel === 0 ? Math.sign(sx) || 1 : Math.sign(rel);
+                    if (Math.abs(rel) < clear) lateral = b.off + dir * clear;
+                    rise += (0.08 + 0.25 * Math.exp(-past / 0.2) * (sy + 0.5)) * part;
+                    continue;
+                }
                 // from just in front of the dwarf, the flame is pushed out to his sides
                 const past = along - (b.at - 0.07);
                 if (past <= 0) continue;
@@ -142,7 +179,11 @@ export class FireBurst {
                 if (Math.abs(rel) < clear) lateral = b.off + dir * clear;
                 rise += 0.25 * part;
             }
-            p.fromArray(this.origins, i * 3).addScaledVector(this.dir, along);
+            p.fromArray(this.origins, i * 3);
+            if (this.legs) {
+                const s = travel * this.len;
+                p.addScaledVector(this.legs.first, Math.min(s, this.legs.length)).addScaledVector(this.legs.rest, Math.max(0, s - this.legs.length));
+            } else p.addScaledVector(this.dir, travel);
             p.addScaledVector(side, lateral);
             p.y += sy * spread * 0.6 - age * 0.25 + rise;
             p.toArray(this.pos, i * 3);
