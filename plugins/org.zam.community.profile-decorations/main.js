@@ -8,7 +8,8 @@ var MAX_FILE_BYTES = 8 * 1024 * 1024;
 // headwear has room above it. Larger animated art (frames, effects) ships as
 // a manifest asset (`asset`), with a small inline `thumb` for the picker. Bump an item's rev when its
 // image changes, so a new pick uploads it again instead of reusing the
-// remembered upload of the old one.
+// remembered upload of the old one. An asset that is not a PNG names its
+// `mime` (e.g. the SMIL-animated snowfall SVG).
 var STOCK_DECORATIONS = [
   {
     id: "santa-hat",
@@ -65,8 +66,9 @@ var STOCK_DECORATIONS = [
     id: "snowfall",
     name: "Snowfall",
     slot: "profileEffect",
-    rev: 1,
-    asset: "assets/stock/snowfall.png",
+    rev: 2,
+    asset: "assets/stock/snowfall.svg",
+    mime: "image/svg+xml",
     thumb: "iVBORw0KGgoAAAANSUhEUgAAAFAAAABQCAYAAACOEfKtAAAEvUlEQVR42u2c3YtVVRjGf++79oGZ0SwlJTVxRtHoAww1wwITIyEvurGI8iLoqrugEKQuiugiiOiyq7wb+gfEGIougqIPSC+EqEwpgjRIdC6OZ85ea71duDdthpkzc86cM+dj1gPDYfb3fvbzrPd91157CSMEM1MRiWb2JHAS+CXGuF1V6yLyQbm+2PYo8CfwB2Dl8naRMZr4F/g7xviUql4FrpiZ3uHNas1m8+EY41Ezu+Wc2wy8C+SAtXsiHVKl1czMtdhkDNhrZhdDCE1gOyAiYrOzsxuyLHteVVVEDgHX6/X6loJcGWkCyxsMIZwE9pa2LddXbPgz8BaAc+4bEfkYiGamMzMzN1X1MrBNVS8BkxMTE/eXh2j3mmRIFTgBNEXEt/sARMTyPH9WRO52zh0EPhGR38t1JPxPVvnXYpuNS+0/tNG0lxdfPf7QkjRIbep8cgHyPD9uZruXIlkH8YbM7IiZTfVaIYu0eQbgvb8C3BjKPNB7X8uyrC8PtyR1fHz88hJEJywnCKUgkpCQkJCQkJAwUjleSpMS+lhr53l+wsweWmmtbWaia5HILMsywHWrbk7oUMlm9mIKIis7zs4kp4Tu2HG192110PHbt2/v6tkJumzlgXyiZlZrsz1yfbze9St50LKGbavAPu6Mi7lQLm83NdF+2yfP8xPe+1dXy/IVkg4A0yGE/WZ22nt/BsjavYZ+tgFSJKN7ROTAKiovM7MjIYQp4Kxz7nqMcZ9zbgsdvGSTJU44Bvh2h1AMeLTdAHwUY9xpZudE5LSqvh1CwDl3VUS+rg6D60iBpb2894cbjcaOXtprtd5+FbYVEbkFfKaq74jIvcBvQENE3gwhPFEOg0tBpLUKN8UYz6nq5yGEK8653cCPwE/AP0VgsY4VOMooiAmq+qn3/oKIPAIcAr4XkWvtkJdQJP5mtm0YEv9BI85VCUvkrSyIaWIiISEhYTCT1oSE1VffuuUM0B4FaI9sOwHsSFJK7eTgZ/fFO5FUCXRI9D3Dfg/SZ/tOApuBuohcSh/8ddD2hRC+NbPp0s6JnfbaSZmbm3t0raQ8CQOqxBSFExL6b8PEQkJ/crniteBz84eopZRk+URmZrZroVeEicQuVRtLpDCJ5IritPh9OoRw3sxeXojMhf7v5yjVgYvGIYT3zcxCCNOtlGlmx8rx1MOKbs/aYQCqeha46b3/oiRNRKzy64DHY4wfjo2NnTezH4p9vxKR+jARKKttc2BLjPGMmf3lnLsBXIsxvgbkqnoKyDudy28UFFglS6lMbFgqEJhVVYC7Yox7gGOq+gZ35u9bJyI3hqlfsCcVhIiYiIRFlNQAvgwh/ApsBGZCCPtijO8B9xUky5pWYGtuJXrvd4vI66r6EnAKuBhCMGCuIC/1Sreyt5lNNhqNB83slRDCd2b2QmKmQzQajQcqxKZOiTZUqMNcN6/o64JulmDDrrpUh3agvCIl2whs0nZ3Ln6fMbOta7zHJQIxWw7b85fneV6v1WphLbJW8lF88XQrWXjlpemiG9TMbGqxiVpTP94ipVyFmPXAcRaYX0VEYtXa/SazFx8sJpEMus8rEXlrs9l8rB9KrPSA7282mwe7kVdW7uvwcqZi/g9JZ2axenEOswAAAABJRU5ErkJggg=="
   },
   {
@@ -955,7 +957,10 @@ function stockExtra(item) {
 async function stockBlob(zam, item) {
   if (item.png) return stockPngBlob(item.png);
   const bytes = await zam.assets.get(item.asset);
-  return new Blob([bytes], { type: "image/png" });
+  return new Blob([bytes], { type: stockMime(item) });
+}
+function stockMime(item) {
+  return item.mime ?? "image/png";
 }
 
 async function applyStock(zam, store, item, refs, onPreviewUrl) {
@@ -966,7 +971,7 @@ async function applyStock(zam, store, item, refs, onPreviewUrl) {
       setStatus(refs.status, "busy", "Applying\u2026");
       await store.saveSlot(stockSlot(item), {
         mxc: cached,
-        mime: "image/png",
+        mime: stockMime(item),
         name: item.name,
         ...stockExtra(item)
       });
@@ -975,7 +980,8 @@ async function applyStock(zam, store, item, refs, onPreviewUrl) {
     }
     setStatus(refs.status, "busy", "Preparing\u2026");
     const blob = await stockBlob(zam, item);
-    const file = new File([blob], `${item.id}.png`, { type: "image/png" });
+    const mime = stockMime(item);
+    const file = new File([blob], `${item.id}${isSvgMime(mime) ? ".svg" : ".png"}`, { type: mime });
     const mxcUrl = await uploadFile(zam, store, stockSlot(item), file, refs, onPreviewUrl, stockExtra(item));
     if (mxcUrl) zam.storage.set(key, mxcUrl);
   } catch (error) {

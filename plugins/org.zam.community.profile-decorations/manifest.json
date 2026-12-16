@@ -1,7 +1,7 @@
 {
   "id": "org.zam.community.profile-decorations",
   "name": "Profile Decorations",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "Profile flair in Settings → Account — an avatar decoration, an animated profile effect, top/bottom profile frames, and a nameplate, from your own images or SVGs or stock picks like Christmas lights and snowfall — and renders them on avatars, profile cards, and member and DM rows.",
   "author": "Anonymous",
   "entry": "main.js",
@@ -24,9 +24,9 @@
       "size": 89916
     },
     {
-      "path": "assets/stock/snowfall.png",
-      "sha256": "0e25f3cf680ea44c92a0d5ee3577f22148988468813c1bb673a90b0c49c18f51",
-      "size": 356427
+      "path": "assets/stock/snowfall.svg",
+      "sha256": "0e3d94aefde620ddc9375bbfc2ea44d300d80ce7ecbaaf181d3bb981a0993caa",
+      "size": 23000
     },
     {
       "path": "assets/stock/santa-sleigh.png",
