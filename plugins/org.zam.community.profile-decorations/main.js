@@ -182,6 +182,10 @@ function buildProfileField(decorations) {
 function parseProfileField(value) {
   return sanitizeDecorations(value);
 }
+/** Escapes a value for a double-quoted CSS string, e.g. inside url("..."). */
+function cssString(value) {
+  return String(value).replace(/[\\"\n\r\f]/g, (ch) => `\\${ch.charCodeAt(0).toString(16)} `);
+}
 function isVideoValue(value) {
   return value.mime.startsWith("video/");
 }
@@ -234,6 +238,8 @@ var DecorationStore = class {
   inflight = /* @__PURE__ */ new Map();
   extendedProfilesSupported = null;
   baseUrl = null;
+  /** Host image state per mxc, see imageUrl(). */
+  images = /* @__PURE__ */ new Map();
   listeners = /* @__PURE__ */ new Set();
   /** The account `own` and the caches below were loaded for. */
   loadedSelf = void 0;
@@ -413,6 +419,7 @@ var DecorationStore = class {
     this.inflight.clear();
     this.extendedProfilesSupported = null;
     this.baseUrl = null;
+    this.images.clear();
   }
   /**
    * HTTP URL for an mxc, for `<img>`/`<video src>`. Avatar decorations and
@@ -424,6 +431,58 @@ var DecorationStore = class {
     if (!this.baseUrl) this.baseUrl = homeserverBaseUrl(this.zam);
     if (!this.baseUrl) return null;
     return mxcToHttpUrl(this.baseUrl, mxc, width);
+  }
+  /** Whether the host has zam.matrix.getImageUrl (Zam with the image API). */
+  hasImageApi() {
+    return typeof this.zam?.matrix?.getImageUrl === "function";
+  }
+  /**
+   * Full-size URL of an image for `<img src>` and CSS `url()`. With the host
+   * API it is a blob: URL the host made (JPEG XL is decoded there, which a
+   * plain URL cannot be). Until the host answers this is null, and the store
+   * repaints when it does. Without the API, or after the host failed to load
+   * the image (retried after a minute), it is the plain authed download URL.
+   * Every call also re-asks the host, so a URL the host evicted is replaced.
+   */
+  imageUrl(mxc) {
+    if (!this.hasImageApi()) return this.httpUrl(mxc);
+    let entry = this.images.get(mxc);
+    if (!entry) {
+      entry = { url: null, failed: false, busy: false, retryAt: 0 };
+      this.images.set(mxc, entry);
+    }
+    if (!entry.busy && (!entry.failed || Date.now() >= entry.retryAt)) {
+      entry.busy = true;
+      Promise.resolve().then(() => this.zam.matrix.getImageUrl(mxc)).then(
+        (url) => {
+          entry.busy = false;
+          entry.failed = false;
+          if (url !== entry.url) {
+            entry.url = url;
+            this.emit();
+          }
+        },
+        () => {
+          entry.busy = false;
+          const first = !entry.failed;
+          entry.failed = true;
+          entry.url = null;
+          entry.retryAt = Date.now() + 6e4;
+          if (first) this.emit();
+        }
+      );
+    }
+    if (entry.url) return entry.url;
+    return entry.failed ? this.httpUrl(mxc) : null;
+  }
+  /**
+   * URL for a preview tile. A JPEG XL is shown in full, since the server
+   * cannot make a thumbnail of it (only with the image API); other types keep
+   * their thumbnail.
+   */
+  previewUrl(value, width) {
+    if (value.mime === "image/jxl" && this.hasImageApi()) return this.imageUrl(value.mxc);
+    return this.httpUrl(value.mxc, width);
   }
   /** Convenience for renderers: resolved URL for a slot, or null. */
   slotUrl(decorations, slot, width = 0) {
@@ -644,7 +703,7 @@ function buildRow(zam, store, slot, hooks) {
 }
 function previewHttpUrl(store, value, slot) {
   const width = slot === "frameTop" || slot === "frameBottom" ? 96 : 0;
-  return store.httpUrl(value.mxc, width);
+  return store.previewUrl(value, width);
 }
 function paintPreview(preview, value, store, slot) {
   preview.textContent = "";
@@ -980,7 +1039,16 @@ function installOverlays(zam, store) {
     } catch {
     }
   };
+  // Row -> the children lifted above its video nameplate (liftRowChildren).
+  const liftedChildren = /* @__PURE__ */ new Map();
+  const unliftRowChildren = (row) => {
+    const kids = liftedChildren.get(row);
+    if (!kids) return;
+    liftedChildren.delete(row);
+    for (const kid of kids) clearStyles(kid);
+  };
   const clearStyles = (el) => {
+    unliftRowChildren(el);
     const list = inlineStyles.get(el);
     if (!list) return;
     inlineStyles.delete(el);
@@ -1012,7 +1080,7 @@ function installOverlays(zam, store) {
     const existing = anchor?.querySelector(":scope > [data-pd-avatar]");
     const userId = rowUserId(img) ?? trackedUserId;
     const decorations = box && anchor ? store.getCached(userId) : null;
-    const url = decorations?.avatarDecoration ? store.httpUrl(decorations.avatarDecoration.mxc) : null;
+    const url = decorations?.avatarDecoration ? store.imageUrl(decorations.avatarDecoration.mxc) : null;
     if (!box || !anchor || !url) {
       if (existing) existing.remove();
       return;
@@ -1050,7 +1118,30 @@ function installOverlays(zam, store) {
   function nameplateUrl(decorations) {
     const plate = decorations?.nameplate;
     if (!plate || isVideoValue(plate)) return null;
-    return store.httpUrl(plate.mxc);
+    return store.imageUrl(plate.mxc);
+  }
+  // The video nameplate is absolutely positioned and prepended, so it paints
+  // above every static sibling in the row (the name, the settings button,
+  // plain text). Positioned elements paint in DOM order and the video is
+  // first, so making those siblings positioned too puts them back on top.
+  // Reverted with the row (clearStyles / unliftRowChildren).
+  function liftRowChildren(row, video) {
+    let kids = liftedChildren.get(row);
+    if (!kids) {
+      kids = /* @__PURE__ */ new Set();
+      liftedChildren.set(row, kids);
+    }
+    for (const child of row.children) {
+      if (child === video || kids.has(child)) continue;
+      let position = "";
+      try {
+        position = window.getComputedStyle(child).position;
+      } catch {
+      }
+      if (position !== "static") continue;
+      trackStyle(child, { position: "relative" });
+      kids.add(child);
+    }
   }
   function paintMemberRow(row, userId, options) {
     const decorations = store.getCached(userId);
@@ -1068,8 +1159,9 @@ function installOverlays(zam, store) {
     if (position === "static") trackStyle(row, { position: "relative" });
     if (image) {
       if (existing) existing.remove();
+      unliftRowChildren(row);
       trackStyle(row, {
-        "background-image": `url("${image.replace(/"/g, "%22")}")`,
+        "background-image": `url("${cssString(image)}")`,
         "background-size": "cover",
         "background-position": "center",
         // Member and DM rows are floating pills; the account panel
@@ -1082,10 +1174,12 @@ function installOverlays(zam, store) {
       const url = store.httpUrl(video.mxc);
       if (!url) {
         if (existing) existing.remove();
+        unliftRowChildren(row);
         return;
       }
       if (existing instanceof HTMLVideoElement) {
         if (existing.getAttribute("src") !== url) existing.src = url;
+        liftRowChildren(row, existing);
         return;
       }
       if (existing) existing.remove();
@@ -1099,6 +1193,7 @@ function installOverlays(zam, store) {
       void node.play().catch(() => {
       });
       row.prepend(node);
+      liftRowChildren(row, node);
     }
   }
   function dmPeerOf(roomId) {
@@ -1392,6 +1487,7 @@ function installOverlays(zam, store) {
       }
     });
     for (const el of inlineStyles.keys()) clearStyles(el);
+    liftedChildren.clear();
     for (const disarm of armedDims.values()) {
       try {
         disarm();
@@ -1561,7 +1657,8 @@ function installProfileSection(zam, store) {
         if (!root) return;
         let rootWidth = 0;
         try {
-          rootWidth = root.getBoundingClientRect().width || root.offsetWidth;
+          // The padding box, the same box the frames are positioned in.
+          rootWidth = root.clientWidth;
         } catch {
           rootWidth = 0;
         }
@@ -1630,6 +1727,12 @@ function installProfileSection(zam, store) {
             attempts = 0;
             base = void 0;
           }
+          // A host blob: URL cannot be retried by query string. It was
+          // revoked (evicted host-side), so repaint: imageUrl() asks again.
+          if (base && base.startsWith("blob:")) {
+            missing = true;
+            continue;
+          }
           if (!base || attempts >= 2) continue;
           try {
             img.dataset.pdRetries = String(attempts + 1);
@@ -1685,7 +1788,7 @@ function paintPreview2(thumbs, note, count, userId, decorations, store) {
     cell.className = "zam-pd-preview";
     cell.title = slot;
     const width = slot === "avatarDecoration" || slot === "profileEffect" ? 0 : 96;
-    const url = store.httpUrl(value.mxc, width);
+    const url = store.previewUrl(value, width);
     if (!url) continue;
     if (isVideoValue(value)) {
       const video = document.createElement("video");
@@ -1747,6 +1850,18 @@ var FRAME_DESIGN_INNER_WIDTH = 1200;
 var FRAME_OVERFLOW_TOP = 280;
 var FRAME_OVERFLOW_BOTTOM = 202;
 var FRAME_OVERFLOW_X = 56;
+/** The card's top and bottom border widths: the padding box sits inside them. */
+function frameBorderWidths(root) {
+  try {
+    const style = window.getComputedStyle(root);
+    return {
+      top: Number.parseFloat(style.borderTopWidth) || 0,
+      bottom: Number.parseFloat(style.borderBottomWidth) || 0
+    };
+  } catch {
+    return { top: 0, bottom: 0 };
+  }
+}
 function dressCard(zam, store, section, userId, decorations, cleanups) {
   clearDressing(cleanups);
   if (!decorations) return;
@@ -1789,7 +1904,7 @@ function dressCard(zam, store, section, userId, decorations, cleanups) {
     const img = findCardAvatar(root);
     const box = img && avatarBoxOf(img);
     const anchor = box?.parentElement ?? null;
-    const url = store.httpUrl(decorations.avatarDecoration.mxc);
+    const url = store.imageUrl(decorations.avatarDecoration.mxc);
     if (img && box && anchor && url) {
       try {
         if (window.getComputedStyle(anchor).position === "static") {
@@ -1818,7 +1933,7 @@ function dressCard(zam, store, section, userId, decorations, cleanups) {
     }
   }
   if (decorations.profileEffect && !isVideoValue(decorations.profileEffect)) {
-    const url = store.httpUrl(decorations.profileEffect.mxc);
+    const url = store.imageUrl(decorations.profileEffect.mxc);
     if (url) {
       const effect = document.createElement("img");
       effect.setAttribute("data-pd-effect", "yes");
@@ -1834,9 +1949,33 @@ function dressCard(zam, store, section, userId, decorations, cleanups) {
       cleanups.push(() => remove(effect));
     }
   }
+  // Frames are absolutely positioned against the card's padding box (inside
+  // its border), so the design scale and the width use that box too. The
+  // overhang is measured from the card's outer edge, so the border's width is
+  // added to the offset on the side that has one.
+  const frames = [];
+  const layoutFrames = () => {
+    const width = root.clientWidth;
+    if (width <= 0) return;
+    const scale = width / FRAME_DESIGN_INNER_WIDTH;
+    const borders = frameBorderWidths(root);
+    for (const { img, kind } of frames) {
+      try {
+        img.style.width = `${width + 2 * FRAME_OVERFLOW_X * scale}px`;
+        if (kind === "top") {
+          img.style.top = `${-FRAME_OVERFLOW_TOP * scale - borders.top}px`;
+          img.style.bottom = "auto";
+        } else {
+          img.style.bottom = `${-FRAME_OVERFLOW_BOTTOM * scale - borders.bottom}px`;
+          img.style.top = "auto";
+        }
+      } catch {
+      }
+    }
+  };
   const frame = (kind, value) => {
     if (isVideoValue(value)) return;
-    const url = store.httpUrl(value.mxc);
+    const url = store.imageUrl(value.mxc);
     if (!url) return;
     const img = document.createElement("img");
     img.setAttribute("data-pd-frame", kind);
@@ -1848,27 +1987,19 @@ function dressCard(zam, store, section, userId, decorations, cleanups) {
       img.dataset.pdSrc = url;
     } catch {
     }
-    try {
-      const cardWidth = root.getBoundingClientRect().width || root.offsetWidth || 0;
-      if (cardWidth > 0) {
-        const scale = cardWidth / FRAME_DESIGN_INNER_WIDTH;
-        const width = cardWidth + 2 * FRAME_OVERFLOW_X * scale;
-        img.style.width = `${width}px`;
-        if (kind === "top") {
-          img.style.top = `${-FRAME_OVERFLOW_TOP * scale}px`;
-          img.style.bottom = "auto";
-        } else {
-          img.style.bottom = `${-FRAME_OVERFLOW_BOTTOM * scale}px`;
-          img.style.top = "auto";
-        }
-      }
-    } catch {
-    }
+    frames.push({ img, kind });
     root.appendChild(img);
     cleanups.push(() => remove(img));
+    layoutFrames();
   };
   if (frameTop) frame("top", frameTop);
   if (frameBottom) frame("bottom", frameBottom);
+  if (frames.length && typeof ResizeObserver !== "undefined") {
+    // Re-lay out when the card resizes (or first gets a width).
+    const observer = new ResizeObserver(() => layoutFrames());
+    observer.observe(root);
+    cleanups.push(() => observer.disconnect());
+  }
   cleanups.push(() => {
     for (const disposable of disposables.splice(0)) {
       try {
