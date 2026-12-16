@@ -6,10 +6,11 @@ import { turnAngle, yawTowards, smooth, hexCentre } from "./geometry.js";
 import { fireReactions } from "./fire.js";
 import { DWARF_IDLE, buildDragon, buildNet, miniBase, mouthTip, DWARF_HEIGHT } from "./models.js";
 import { bakeClip } from "../anim/bake.js";
-import { BITE_CONTACT, BITE_FROM_REAR, BITE_RELEASE, CLIP_START_AFTER, DRAGON_CLIPS, FALL_IMPACT, FALL_TIME, biteThrash } from "../anim/dragon-clips.js";
-import { FLY_BEAT, FLY_DOWN, LAND_SETTLED, LAND_SINK, LAND_TOUCHDOWN, TAKEOFF_LAUNCH, TAKEOFF_RISE, TAKEOFF_TIME } from "../anim/dragon-clips.js";
+import {
+    BITE_CONTACT, BITE_FROM_REAR, BITE_RELEASE, BREATHE_FIRE, BREATHE_FROM_INHALE, BREATHE_SLAM, CLIP_START_AFTER, DRAGON_CLIPS, FALL_IMPACT, FALL_TIME, FLY_BEAT, FLY_DOWN,
+    LAND_SETTLED, LAND_SINK, LAND_TOUCHDOWN, ROAR_END, ROAR_SLAM, TAKEOFF_LAUNCH, TAKEOFF_RISE, TAKEOFF_TIME, biteThrash,
+} from "../anim/dragon-clips.js";
 import { dragonStates } from "../anim/dragon-states.js";
-import { BREATHE_FIRE, BREATHE_FROM_INHALE, BREATHE_SLAM, ROAR_END, ROAR_SLAM } from "../anim/dragon-clips.js";
 
 /**
  * How long a flight from hex to hex takes, in seconds: the take-off, one wing beat, and the

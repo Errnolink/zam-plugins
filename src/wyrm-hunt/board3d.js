@@ -878,12 +878,17 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
      * Animates the effects of a move. `winner` is the side that just won, if any. The
      * dragon's own move starts at once (see update); while the dragon is in the air, the
      * rest waits until it has landed, so it never bites, guards or takes a blow in flight.
+     * `onStart` runs when the rest starts, so the move's sounds play with it.
      */
-    play(fx, winner, reason) {
+    play(fx, winner, reason, onStart) {
         const list = fx || [];
         const move = list.find((f) => f.t === "dragon");
         if (move) this.dragon.nextFly = !!move.fly;
-        if (!this.dragonAfterLanding(() => this.playEffects(list, winner, reason))) this.playEffects(list, winner, reason);
+        const start = () => {
+            onStart();
+            this.playEffects(list, winner, reason);
+        };
+        if (!this.dragonAfterLanding(start)) start();
     }
 
     /** Animates the effects of a move with the dragon on the ground (see play). */
@@ -966,11 +971,13 @@ transformed.z += cos(wPhase * 0.8) * 0.04 * wHeight * wHeight;`,
             else if (f.t === "free" || f.t === "fury") this.dragonRoar();
         }
         if (winner === DWARVES_SIDE) this.later(1.6, () => this.celebrate());
-        if (winner === DRAGON_SIDE) {
-            this.later(1.0, () => this.dragonRoar());
-            // with every card spent, the hunt is over: the dragon leaves the valley
-            if (reason === "time") this.later(2.4, () => this.dragonLeave());
-        }
+        if (winner === DRAGON_SIDE)
+            // the dragon roars once its last attack has played out (a bite's throw, the fire's last flame)
+            this.later(Math.max(1.0, delay + 0.5), () => {
+                const roar = this.dragonRoar();
+                // with every card spent, the hunt is over: the dragon leaves the valley once its roar dies away
+                if (reason === "time") this.later(roar, () => this.dragonLeave());
+            });
     }
 
     /** The dwarves of `attack` turn to the dragon and get ready while it decides whether to guard; the Archer takes aim. */

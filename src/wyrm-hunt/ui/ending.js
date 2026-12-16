@@ -6,7 +6,7 @@ import { nameOf } from "./members.js";
 import { isDone, seatOf } from "./room.js";
 import { me, ui, view } from "./state.js";
 
-export const ENDING_DELAY = 3200; // ms between the winning move and the result
+export const ENDING_DELAY = 3200; // ms between the winning move's scene starting on the board and the result
 let endingTimer = 0;
 
 /** Shows the result of the open game once its closing scene has played; hides it otherwise. */
@@ -17,8 +17,14 @@ export function scheduleEnding(g) {
     }
     if (view.endFor === g.gid) return;
     view.endFor = g.gid;
+    armEnding(g);
+}
+
+/** Waits until ui.endingAt, which moves later when the winning move waits for the dragon to land (see playFx), then shows the result. */
+function armEnding(g) {
     endingTimer = setTimeout(() => {
-        if (view.gid === g.gid) showEnding(resultOf(g));
+        if (ui.endingAt > performance.now()) armEnding(g);
+        else if (view.gid === g.gid) showEnding(resultOf(g));
     }, Math.max(0, ui.endingAt - performance.now()));
 }
 
