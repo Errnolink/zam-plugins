@@ -2240,10 +2240,12 @@ function installProfileSection(zam, store) {
             geometry: false
           });
         }
-        if (!sheet && decorations?.frameTop) {
+        if (decorations?.frameTop) {
           checks.push({
             selector: '[data-pd-frame="top"]',
-            geometry: true
+            geometry: true,
+            // In the sheet the top frame is the sheet's sibling, not its child.
+            outside: sheet
           });
         }
         if (!sheet && decorations?.frameBottom) {
@@ -2257,7 +2259,7 @@ function installProfileSection(zam, store) {
         for (const check of checks) {
           let node = null;
           try {
-            node = root.querySelector(check.selector);
+            node = check.outside ? root.parentElement?.querySelector(`:scope > ${check.selector}`) ?? null : root.querySelector(check.selector);
           } catch {
             continue;
           }
@@ -2463,13 +2465,15 @@ function dressingSignature(store, root, decorations, sheet) {
     urlOf(decorations.avatarDecoration),
     decorations.avatarDecoration ? decorationScale(decorations.avatarDecoration) : null,
     urlOf(decorations.profileEffect),
-    sheet ? null : urlOf(decorations.frameTop),
+    urlOf(decorations.frameTop),
     sheet ? null : urlOf(decorations.frameBottom)
   ]);
 }
 function dressCard(zam, store, section, userId, decorations, cleanups) {
   const sheet = isSheetLayout();
-  const frameTop = !sheet ? decorations?.frameTop : void 0;
+  // The mobile bottom sheet is pinned to the screen's bottom edge, so it has no
+  // room for a bottom frame; the top frame is drawn above it (see below).
+  const frameTop = decorations?.frameTop;
   const frameBottom = !sheet ? decorations?.frameBottom : void 0;
   const hasDressing = decorations && (decorations.avatarDecoration ?? decorations.profileEffect ?? frameTop ?? frameBottom);
   const root = hasDressing ? findCardRoot(section) : null;
@@ -2507,7 +2511,8 @@ function dressCard(zam, store, section, userId, decorations, cleanups) {
       return "";
     }
   })();
-  if (frameTop || frameBottom) {
+  // The sheet scrolls, so it keeps its overflow: its top frame lives outside it.
+  if (frameBottom || frameTop && !sheet) {
     if (overflow !== "visible") {
       try {
         disposables.push(zam.dom.style(root, { overflow: "visible" }));
@@ -2613,7 +2618,8 @@ function dressCard(zam, store, section, userId, decorations, cleanups) {
     cleanups.push(() => remove(img));
     layoutFrames();
   };
-  if (frameTop) frame("top", frameTop);
+  if (frameTop && sheet) sheetFrame(store, root, frameTop, nodes, cleanups);
+  else if (frameTop) frame("top", frameTop);
   if (frameBottom) frame("bottom", frameBottom);
   if (frames.length && typeof ResizeObserver !== "undefined") {
     // Re-lay out when the card resizes (or first gets a width).
@@ -2630,6 +2636,90 @@ function dressCard(zam, store, section, userId, decorations, cleanups) {
     }
   });
   cleanups.dressing = complete ? { signature, root, nodes } : null;
+}
+
+/**
+ * The top frame on the mobile bottom sheet. The sheet is a fixed scroll
+ * container (max-height 70vh, overflow-y auto), so a child hanging above its
+ * edge would be clipped; the frame is instead a fixed sibling right after the
+ * sheet, kept over its top edge on the same design grid as the card. The
+ * sheet flies in, is dragged by swipes, and springs back, so its edge is
+ * tracked each animation frame while it moves and the loop idles once it
+ * has been still for a second.
+ */
+function sheetFrame(store, root, value, nodes, cleanups) {
+  if (isVideoValue(value)) return;
+  const url = store.imageUrl(value.mxc, value.mime);
+  const parent = root.parentElement;
+  if (!url || !parent) return;
+  const img = document.createElement("img");
+  img.setAttribute("data-pd-frame", "top");
+  img.className = "zam-pd-frame zam-pd-frame--top zam-pd-frame--sheet";
+  img.alt = "";
+  img.draggable = false;
+  img.src = url;
+  try {
+    img.dataset.pdSrc = url;
+  } catch {
+  }
+  root.after(img);
+  nodes.push(img);
+  let last = "";
+  const place = () => {
+    const width = root.clientWidth;
+    if (width <= 0) return false;
+    const rect = root.getBoundingClientRect();
+    const scale = width / FRAME_DESIGN_INNER_WIDTH;
+    const top = rect.top - FRAME_OVERFLOW_TOP * scale;
+    const left = rect.left + rect.width / 2;
+    const key = `${width}|${top}|${left}`;
+    if (key === last) return false;
+    last = key;
+    img.style.width = `${width + 2 * FRAME_OVERFLOW_X * scale}px`;
+    img.style.top = `${top}px`;
+    img.style.left = `${left}px`;
+    img.style.bottom = "auto";
+    return true;
+  };
+  let raf = null;
+  let still = 0;
+  const tick = () => {
+    raf = null;
+    if (!img.isConnected || !root.isConnected) return;
+    try {
+      still = place() ? 0 : still + 1;
+    } catch {
+      return;
+    }
+    if (still < 60) raf = window.requestAnimationFrame(tick);
+  };
+  const wake = () => {
+    still = 0;
+    if (raf === null) raf = window.requestAnimationFrame(tick);
+  };
+  try {
+    place();
+  } catch {
+  }
+  wake();
+  const events = ["pointerdown", "pointermove", "pointerup", "touchstart", "touchmove", "touchend", "animationstart", "transitionrun", "resize"];
+  const opts = { capture: true, passive: true };
+  for (const type of events) window.addEventListener(type, wake, opts);
+  let observer = null;
+  if (typeof ResizeObserver !== "undefined") {
+    observer = new ResizeObserver(wake);
+    observer.observe(root);
+  }
+  cleanups.push(() => {
+    for (const type of events) window.removeEventListener(type, wake, opts);
+    observer?.disconnect();
+    if (raf !== null) window.cancelAnimationFrame(raf);
+    raf = null;
+    try {
+      img.remove();
+    } catch {
+    }
+  });
 }
 
 // src/profile-decorations/styles.ts
@@ -2911,6 +3001,11 @@ var PROFILE_DECORATIONS_CSS = `
 .zam-pd-frame--bottom {
     top: 100%;
     transform: translateX(-50%);
+}
+/* Above the mobile bottom sheet (z-index 50), as its fixed sibling. */
+.zam-pd-frame--sheet {
+    position: fixed;
+    z-index: 50;
 }
 .zam-pd-effect {
     position: absolute;

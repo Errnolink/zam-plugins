@@ -91,10 +91,12 @@ per account; later picks reuse that upload until the item's `rev` changes.
   panel; assistive tech may still follow Zam's underlying DOM order rather
   than the visual one.
 - Video nameplates loop muted.
-- Profile frames are desktop-popout art: in the mobile bottom-sheet layout
-  they stay off, since there are no card edges for them to wrap.
+- In the mobile bottom-sheet layout only the top frame shows, hanging over
+  the sheet's top edge; the sheet is pinned to the bottom of the screen, so
+  there is nowhere for a bottom frame to go.
 - Avatars inside message link embeds and read-receipt clusters are left
   alone: they show other users, but carry no user marker, so attributing a
   decoration there would paint the wrong person's flair.
-- Profile frames extend beyond the card, so the card's clipping is lifted
-  while frames are equipped.
+- Profile frames extend beyond the card, so the popout card's clipping is
+  lifted while frames are equipped. The bottom sheet keeps its scrolling: its
+  top frame is drawn as a separate layer that follows the sheet's edge.
