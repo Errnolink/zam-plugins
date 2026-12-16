@@ -492,13 +492,8 @@ export const dwarfMethods = {
     /** The Archer's bolt flies at the dragon; it wounds it, or (`guarded`) glances off its guard. */
     shootBolt(i, delay = 0.35, guarded = false) {
         const d = this.dwarves[i];
-        const bolt = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.025, 0.025, 0.4, 6),
-            new THREE.MeshStandardMaterial({ color: "#d8cdb8" }),
-        );
-        bolt.rotation.x = Math.PI / 2;
         const holder = new THREE.Group();
-        holder.add(bolt);
+        holder.add(boltMesh());
         const from = d.figure.position.clone();
         from.y = 0.65;
         const to = this.dragon.figure.position.clone();
@@ -524,3 +519,10 @@ export const dwarfMethods = {
         });
     },
 };
+
+/** A crossbow bolt, lying along its holder's forward axis. */
+export function boltMesh() {
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.4, 6), new THREE.MeshStandardMaterial({ color: "#d8cdb8" }));
+    bolt.rotation.x = Math.PI / 2;
+    return bolt;
+}

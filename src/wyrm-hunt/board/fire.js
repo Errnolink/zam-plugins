@@ -7,7 +7,11 @@ const SPEED = 6.4;
 const EMISSION = 0.66;
 const FORK = 0.58;
 
+let flameTexture = null;
+
+/** The glow of one flame or spark, made once and shared by the fire and every spark burst. */
 export function fireTexture() {
+    if (flameTexture) return flameTexture;
     const c = document.createElement("canvas");
     c.width = c.height = 64;
     const g = c.getContext("2d");
@@ -18,9 +22,9 @@ export function fireTexture() {
     grad.addColorStop(1, "rgba(120,20,0,0)");
     g.fillStyle = grad;
     g.fillRect(0, 0, 64, 64);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
+    flameTexture = new THREE.CanvasTexture(c);
+    flameTexture.colorSpace = THREE.SRGBColorSpace;
+    return flameTexture;
 }
 
 /**

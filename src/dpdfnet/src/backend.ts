@@ -20,10 +20,10 @@
  *
  * Before a backend is used it is timed (benchmark). A GPU too slow for it
  * hands over to the CPU backends; a device whose CPU is too slow too gets
- * Zam's DeepFilterNet3 instead. The verdicts are remembered (the GPU's
+ * Zam's FastEnhancer instead. The verdicts are remembered (the GPU's
  * apart from the CPU's). During a call the worklet reports misses; a backend
  * that can't keep up after the worklet has given it all the slack it may is
- * reported through onFailure, and Zam swaps DeepFilterNet3 in.
+ * reported through onFailure, and Zam swaps FastEnhancer in.
  */
 import type {
     MicFilterInstance,
@@ -57,7 +57,7 @@ export const ASSETS = {
 };
 
 const SLACK_GROWTH = 8;
-/** 400 ms: past that the call is better off on DeepFilterNet3. */
+/** 400 ms: past that the call is better off on FastEnhancer. */
 const SLACK_LIMIT = 40;
 
 /** Frames (10 ms) the output runs behind the backend, so its answers have

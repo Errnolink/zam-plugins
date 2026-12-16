@@ -29,8 +29,8 @@
         {
             "id": "com.zam.dpdfnet",
             "name": "DPDFNet noise filter",
-            "version": "1.2.0",
-            "description": "Clearer AI noise removal for your microphone in calls (Ceva's DPDFNet-2). Runs on your device; heavier than the built-in DeepFilterNet3, which stands in on devices too slow for it.",
+            "version": "1.2.1",
+            "description": "Clearer AI noise removal for your microphone in calls (Ceva's DPDFNet-2). Runs on your device; heavier than the built-in DeepFilterNet3; FastEnhancer stands in on devices too slow for it.",
             "author": "az4521",
             "path": "plugins/com.zam.dpdfnet"
         },
@@ -201,8 +201,8 @@
             "description": "Asymmetric hex card game for two players in the room: one dragon against three dwarves on a 3D board, with practice games against the computer and an invite card you can post to the chat.",
             "author": "Zam",
             "path": "widgets/com.zam.wyrm-hunt/widget.html",
-            "sha256": "6d1a00e080057c66ee64c8c2735d8c5d6fff119c3ade15cd5d6ed8a1c2b42054",
-            "size": 2331655
+            "sha256": "692020727a12f6f70e7b9924937c5d024a16f1468a7c19bbebc2c4f31e4ff534",
+            "size": 2333292
         }
     ]
 }

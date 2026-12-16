@@ -88,7 +88,9 @@ stage.addEventListener("pointermove", (e) => {
         view.hover = key;
         draw();
     }
-    stage.style.cursor = h ? "pointer" : "default";
+    // a style write, even of the same value, can restyle the page; this runs on every pointer move
+    const cursor = h ? "pointer" : "default";
+    if (stage.style.cursor !== cursor) stage.style.cursor = cursor;
 });
 stage.addEventListener("pointerleave", () => {
     view.hover = -1;
