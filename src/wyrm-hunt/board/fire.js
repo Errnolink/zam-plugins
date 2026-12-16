@@ -39,6 +39,9 @@ export function fireReactions(blocked) {
 
 /** How near the mouth a guard's face must be (metres along the ground) for the flame to strike it square and splash, instead of parting around the dwarf as it comes. */
 const CLOSE_GUARD = 1.0;
+/** How far the splash off a close guard carries at most (metres), and how far the flame would have run on by the time it has died out. */
+const SPLASH_REACH = 1.1;
+const SPLASH_END = 2.6;
 
 /**
  * A short burst of fire particles from the dragon's mouth towards `to`. Each particle leaves
@@ -46,8 +49,9 @@ const CLOSE_GUARD = 1.0;
  * it moves. Particles start small and white-hot and grow, redden and fade as they travel.
  * Fire passes straight over a dwarf lying flat; at a dwarf who turns it aside it parts and
  * flows on in two streams on either side of him. A guard held up right in front of the mouth
- * takes the flame square on its face instead: it piles up there and splashes out across it,
- * sideways and up, before it flows on past him in the two streams.
+ * takes the flame square on its face instead: it splashes off it to both sides, wide of the
+ * line and a little up, slows, spreads and dies out within SPLASH_REACH, and nothing goes on
+ * past him.
  */
 export class FireBurst {
     constructor(scene, texture) {
@@ -116,6 +120,7 @@ export class FireBurst {
             const face = h - (b.reach || 0);
             return { at: at(h), face: at(face), close: !b.duck && !!b.reach && face < CLOSE_GUARD, off: rel.dot(side), duck: b.duck };
         });
+        this.flat = along;
         this.len = len;
         this.lastAge.fill(2);
         this.t = 0;
@@ -150,24 +155,16 @@ export class FireBurst {
             const along = age * 1.05;
             let lateral = sx * spread;
             let rise = 0;
-            // how far along the burst the particle is: as far as its age takes it, unless a guard holds it up
-            let travel = along;
+            // a guard right in front of the mouth that the particle has reached, and how far past its face it would have run
+            let splash = null;
             for (const b of this.blockers) {
                 // the flame goes straight over a dwarf lying flat
                 if (b.duck) continue;
                 if (b.close) {
-                    // it strikes the guard's face: slowed hard there, it piles up and splashes out
-                    // across the face, sideways and up, then flows on past him in two streams
+                    // nothing gets past a guard this close
                     const past = (along - b.face) * this.len;
-                    if (past <= 0) continue;
-                    travel = b.face + (past * (0.25 + 0.75 * Math.min(1, past / 0.6))) / this.len;
-                    const part = Math.min(1, past / 0.1);
-                    const clear = (0.42 + Math.max(0, along - b.at) * this.len * 0.35) * part;
-                    const rel = lateral - b.off;
-                    const dir = rel === 0 ? Math.sign(sx) || 1 : Math.sign(rel);
-                    if (Math.abs(rel) < clear) lateral = b.off + dir * clear;
-                    rise += (0.08 + 0.25 * Math.exp(-past / 0.2) * (sy + 0.5)) * part;
-                    continue;
+                    if (past > 0) splash = { b, past };
+                    break;
                 }
                 // from just in front of the dwarf, the flame is pushed out to his sides
                 const past = along - (b.at - 0.07);
@@ -180,10 +177,15 @@ export class FireBurst {
                 rise += 0.25 * part;
             }
             p.fromArray(this.origins, i * 3);
+            const travel = splash ? splash.b.face : along;
             if (this.legs) {
                 const s = travel * this.len;
                 p.addScaledVector(this.legs.first, Math.min(s, this.legs.length)).addScaledVector(this.legs.rest, Math.max(0, s - this.legs.length));
             } else p.addScaledVector(this.dir, travel);
+            if (splash) {
+                this.splash(i, p, side, splash.past, age);
+                continue;
+            }
             p.addScaledVector(side, lateral);
             p.y += sy * spread * 0.6 - age * 0.25 + rise;
             p.toArray(this.pos, i * 3);
@@ -193,6 +195,31 @@ export class FireBurst {
         this.geo.attributes.color.needsUpdate = true;
         this.geo.attributes.particleSize.needsUpdate = true;
         this.points.material.opacity = Math.min(1, (life - this.t) * 3);
+    }
+
+    /**
+     * Particle i splashing off a close guard's face at `face`, `past` metres on from it: it flies
+     * off to its own side (by the sign of its seed), 60 to 72 degrees wide of the line and 5 to
+     * 20 degrees up, slowing and sinking a little as it goes, and grows, reddens and fades out
+     * by SPLASH_END.
+     */
+    splash(i, face, side, past, age) {
+        const fade = 1 - Math.min(1, Math.max(0, (past - 0.6) / (SPLASH_END - 0.6)));
+        if (fade <= 0) {
+            this.hide(i);
+            return;
+        }
+        const [, sx, sy] = this.seeds[i];
+        const wide = 1.05 + 0.2 * (sy + 0.5);
+        const up = 0.08 + 0.55 * Math.abs(sx);
+        const reach = SPLASH_REACH * (1 - Math.exp(-past / 0.7));
+        const out = new THREE.Vector3().addScaledVector(this.flat, Math.cos(wide)).addScaledVector(side, Math.sign(sx) * Math.sin(wide));
+        face.addScaledVector(out, reach * Math.cos(up));
+        face.y += reach * Math.sin(up) - 0.2 * (reach / SPLASH_REACH) ** 2;
+        face.toArray(this.pos, i * 3);
+        this.paint(i, age);
+        this.size[i] *= 0.4 + 0.3 * fade;
+        for (let k = 0; k < 3; k++) this.colour[i * 3 + k] *= fade;
     }
 
     /** A particle's size and colour at `age`: a small white-hot tongue at the mouth, then a wide orange flame that reddens and dims. */
