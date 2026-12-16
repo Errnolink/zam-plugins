@@ -21,7 +21,7 @@ sessions field) previewing that user's equipped flair.
 Open **Settings → Account** and find **Profile decorations** next to your
 avatar and display name. The same form is also on its own **Profile
 decorations** page under Plugins in Settings, which does not depend on the
-Account page layout. Each row takes one file (PNG, JPEG, GIF, or WebP;
+Account page layout. Each row takes one file (PNG, JPEG, GIF, WebP, AVIF, or JPEG XL;
 nameplates also take WebM, up to 8 MB):
 
 1. **Upload** picks and uploads the file to your homeserver's media store.
