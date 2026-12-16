@@ -1795,13 +1795,6 @@ function installOverlays(zam, store) {
     }
     for (const button of buttons) {
       if (armedDims.has(button)) continue;
-      let isIconOnly = false;
-      try {
-        isIconOnly = button.querySelector("svg") !== null && button.querySelector("img") === null && button.textContent !== null && button.textContent.trim() === "";
-      } catch {
-        continue;
-      }
-      if (!isIconOnly) continue;
       armedDims.set(button, armButtonDim(button));
     }
     for (const [button, disarm] of armedDims) {
@@ -1819,7 +1812,9 @@ function installOverlays(zam, store) {
       if (active) return;
       try {
         active = zam.dom.style(button, {
-          "background-color": "rgba(0, 0, 0, 0.45)"
+          "background-color": "rgba(0, 0, 0, 0.55)",
+          "backdrop-filter": "blur(4px)",
+          "-webkit-backdrop-filter": "blur(4px)"
         });
       } catch {
         active = null;
