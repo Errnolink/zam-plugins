@@ -2154,19 +2154,6 @@ function onload(zam) {
     console.warn("[profile-decorations] could not load decorations", error);
   }
   const styles = zam.ui.addStyles(PROFILE_DECORATIONS_CSS);
-  const settingsPage = zam.ui.addSettingsPage({
-    id: "profile-decorations",
-    label: "Profile decorations",
-    render(el) {
-      const pageForm = mountForm(zam, store, (section) => el.appendChild(section));
-      return () => {
-        try {
-          pageForm.dispose();
-        } catch {
-        }
-      };
-    }
-  });
   const stopAccount = installAccountSection(zam, store);
   const stopOverlays = installOverlays(zam, store);
   const stopProfile = installProfileSection(zam, store);
@@ -2185,10 +2172,6 @@ function onload(zam) {
         stop();
       } catch {
       }
-    }
-    try {
-      settingsPage.dispose();
-    } catch {
     }
     try {
       styles.dispose();
