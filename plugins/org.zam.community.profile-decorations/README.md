@@ -20,7 +20,7 @@ sessions field) previewing that user's equipped flair.
 
 Open **Settings → Account** and find **Profile decorations** next to your
 avatar and display name. Each row takes one file (PNG, JPEG, GIF, WebP,
-AVIF, or JPEG XL; nameplates also take WebM, up to 8 MB):
+AVIF, JPEG XL, or SVG; nameplates also take WebM, up to 8 MB):
 
 1. **Upload** picks and uploads the file to your homeserver's media store.
 2. The preview updates immediately; **Remove** clears that slot.
@@ -29,13 +29,27 @@ The `src/profile-decorations/example_images/example_assets/` folder in this repo
 to try: `avatar_decoration.png` (animated), `profile_effects.png` (animated),
 `profile_frame_top.png`, `profile_frame_bottom.png`, and `nameplate.webm`.
 
+## SVG
+
+SVG decorations are shown only through Zam's own sanitizer
+(`zam.matrix.getImageUrl`, which runs DOMPurify's SVG profile: no scripts,
+event handlers, `javascript:` links, `<foreignObject>` or external
+references). They are never shown from a raw media URL, not even as the
+local preview before the upload finishes, so on Zam versions without that
+API an SVG decoration simply doesn't show.
+
 ## Stock decorations
 
-Under the avatar decoration row there is an **Or pick one:** strip with
-built-in decorations: Santa hat, Birthday hat, Fedora, Crown, and Cat ears.
-Clicking one uploads its built-in 512x512 PNG like any other avatar
-decoration, drawn at twice the avatar's size so the headwear has room. Each
-stock item is uploaded once per account and reused after that.
+Some rows have an **Or pick one:** strip with built-in decorations:
+
+- Avatar decoration: Santa hat, Birthday hat, Fedora, Crown, and Cat ears,
+  drawn at twice the avatar's size so the headwear has room.
+- Profile effect: Snowfall and Santa's sleigh (animated).
+- Profile frame (top) and (bottom): Christmas lights (twinkling).
+
+Clicking one uploads it like any other decoration. Each stock item is
+uploaded once per account and reused after that. The animated ones ship as
+plugin asset files under `assets/stock/`.
 
 ## What other people see
 
