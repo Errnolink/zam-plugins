@@ -114,7 +114,7 @@ export const cardArtMethods = {
             move: [() => [dragon("land", 0.3)], [1, 0.3, 0.6]],
             flight: [() => [dragon("fly", 0.1)], [0.45, -0.05, 1], { air: true }],
             // seen from above the head, so its eye shows open
-            bite: [() => [dragon("bite", 0.38)], [1, 0.45, 0.6], { close: true }],
+            bite: [() => [dragon("bite", 0.55)], [1, 0.45, 0.6], { close: true }],
             fire: [breathing, [1, 0.25, 0.7]],
             guard: [() => [dragon("guard", 0.6)], [0.35, 0.2, 1]],
             // Step shares its cards with Shield and Strike: the Warden, with shield and axe, steps forward
