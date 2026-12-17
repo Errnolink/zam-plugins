@@ -1356,7 +1356,7 @@ function messageOf(error, fallback = "Something went wrong.") {
 // Both sit in the same square overflow-hidden box, so either one anchors the
 // decoration; matching only images left picture-less users undecorated.
 var AVATAR_GLYPH = "span.initials-glyph";
-var AVATAR_SELECTOR = ['[data-zam-region="timeline"] [data-sender]', "[data-user-id]", '[data-zam-region="app"]'].flatMap((scope) => [`${scope} img`, `${scope} ${AVATAR_GLYPH}`]).join(", ");
+var AVATAR_SELECTOR = ['[data-zam-region="timeline"] [data-sender]', "[data-user-id]", '[data-zam-region="app"]', ".fixed.inset-0.isolate"].flatMap((scope) => [`${scope} img`, `${scope} ${AVATAR_GLYPH}`]).join(", ");
 var MEMBER_ROW_SELECTOR = '[data-zam-region="member-list"] [data-user-id]';
 var DM_ROW_SELECTOR = '[data-zam-region="room-list"] [data-room-id]';
 var AVATAR_DECOR_SCALE = 1.3;
@@ -1571,8 +1571,40 @@ function installOverlays(zam, store) {
     }
     for (const [job, pos] of measured) applyAvatarOverlay(job.overlay, pos);
   };
+  // Last placement job per avatar box and anchor, so a resize re-places it.
+  // Side panels resize call tiles without a window "resize" event.
+  const lastPlacement = new WeakMap();
+  const observedSizes = new WeakSet();
+  let resizeObserver = null;
+  const onAvatarResize = (entries) => {
+    for (const entry of entries) {
+      const job = lastPlacement.get(entry.target);
+      if (!job || !job.overlay.isConnected) {
+        try {
+          resizeObserver?.unobserve(entry.target);
+        } catch {
+        }
+        continue;
+      }
+      queuePlacement(job.overlay, job.box, job.anchor, job.scale);
+    }
+  };
+  const observeSize = (el) => {
+    if (observedSizes.has(el)) return;
+    observedSizes.add(el);
+    try {
+      if (!resizeObserver && typeof ResizeObserver === "function") resizeObserver = new ResizeObserver(onAvatarResize);
+      resizeObserver?.observe(el);
+    } catch {
+    }
+  };
   const queuePlacement = (overlay, box, anchor, scale) => {
-    placements.set(overlay, { overlay, box, anchor, scale });
+    const job = { overlay, box, anchor, scale };
+    placements.set(overlay, job);
+    lastPlacement.set(box, job);
+    lastPlacement.set(anchor, job);
+    observeSize(box);
+    observeSize(anchor);
     if (placeFrame === null && !disposed) {
       placeFrame = window.requestAnimationFrame(() => {
         placeFrame = null;
@@ -2007,7 +2039,8 @@ function installOverlays(zam, store) {
   }
   // Avatars Zam draws without a user ID in the DOM: a DM row's (its peer),
   // a voice room's call roster in the room list, and the call screen's
-  // participant tiles (both looked up by the name shown beside them).
+  // participant tiles (both looked up by the name shown beside them), and the
+  // account menu's avatars (its own, and the Switch Accounts rows).
   // Returns a function that resolves the user, or null when `el` is none of
   // those. Members and m.direct may not be loaded yet, hence a function.
   function lateAvatarResolver(el, box) {
@@ -2037,6 +2070,28 @@ function installOverlays(zam, store) {
         const label = button.querySelector("span.truncate");
         if (!roomId || !label) return null;
         return () => memberNamed(roomId, label.textContent?.trim() ?? "");
+      }
+      // Account menu (a portal on document.body): your own avatar, and the
+      // rows of the Switch Accounts view, whose sign-out button's title has
+      // the Matrix user ID in it.
+      if (el.closest(".fixed.inset-0.isolate")) {
+        const anchor = box.parentElement;
+        if (anchor && anchor.tagName.toLowerCase() === "div" && anchor.classList.contains("-mt-10") && anchor.classList.contains("rounded-full")) {
+          return () => {
+            try {
+              return zam.matrix.getCurrentUserId();
+            } catch {
+              return null;
+            }
+          };
+        }
+        const signOut = el.closest("button")?.nextElementSibling ?? null;
+        const match = signOut instanceof HTMLButtonElement ? (signOut.getAttribute("title") ?? "").match(/@[^\s:]+:[^\s]+/) : null;
+        if (match) {
+          const userId = match[0].replace(/[)"'.,;]+$/, "");
+          return () => userId;
+        }
+        return null;
       }
       // Call screen tiles: the compact strip's tile carries the name as its
       // title; the big grid's has it in a label under the avatar instead.
@@ -2299,6 +2354,11 @@ function installOverlays(zam, store) {
       placeFrame = null;
     }
     placements.clear();
+    try {
+      resizeObserver?.disconnect();
+    } catch {
+    }
+    resizeObserver = null;
     pruneAvatarHover(true);
     for (const disposable of disposables) {
       try {
