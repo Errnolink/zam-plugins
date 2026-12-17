@@ -1485,6 +1485,8 @@ function installOverlays(zam, store) {
   let frame = null;
   const disposables = [];
   const avatars = /* @__PURE__ */ new Map();
+  // Avatar -> resolver, for avatars whose user isn't known yet.
+  const unresolvedAvatars = /* @__PURE__ */ new Map();
   const memberRows = /* @__PURE__ */ new Map();
   const dmRows = /* @__PURE__ */ new Map();
   const footerAvatars = /* @__PURE__ */ new Map();
@@ -1944,6 +1946,7 @@ function installOverlays(zam, store) {
       store.loadOwn();
     } catch {
     }
+    retryUnresolvedAvatars();
     for (const [img, userId] of avatars) {
       if (!img.isConnected) continue;
       try {
@@ -1978,6 +1981,98 @@ function installOverlays(zam, store) {
     flushPlacements();
     pruneAvatarHover();
   }
+  function trackAvatar(el, userId) {
+    avatars.set(el, userId);
+    paintAvatar(el, userId);
+    if (!store.getCached(userId)) {
+      void store.fetchUser(userId).then((found) => {
+        if (found) schedule();
+      });
+    }
+  }
+  // The only member whose name (as Zam shows it: display name, or the
+  // Matrix ID when there is none or "Show Matrix IDs" is on) is `name`.
+  function memberNamed(roomId, name) {
+    if (!roomId || !name) return null;
+    let members = [];
+    try {
+      members = zam.matrix.getMembers(roomId);
+    } catch {
+      return null;
+    }
+    const byId = members.find((m) => m.userId === name);
+    if (byId) return byId.userId;
+    const named = members.filter((m) => (m.displayName || m.userId) === name);
+    return named.length === 1 ? named[0].userId : null;
+  }
+  // Avatars Zam draws without a user ID in the DOM: a DM row's (its peer),
+  // a voice room's call roster in the room list, and the call screen's
+  // participant tiles (both looked up by the name shown beside them).
+  // Returns a function that resolves the user, or null when `el` is none of
+  // those. Members and m.direct may not be loaded yet, hence a function.
+  function lateAvatarResolver(el, box) {
+    try {
+      if (el.closest('[data-zam-region="room-list"]')) {
+        const button = el.closest("button");
+        if (!button) return null;
+        const row = button.closest("[data-room-id]");
+        if (row && row.querySelector("button") === button) {
+          // A room row's button is the row's own child and its avatar is
+          // the room's; a DM row wraps its button (beside its call roster).
+          if (button.parentElement === row) return null;
+          const roomId = row.getAttribute("data-room-id");
+          return () => dmPeerOf(roomId);
+        }
+        // Call roster entry: inside the DM row's wrapper, or (for rooms) the
+        // roster block right after the room row (a drop marker may sit
+        // between them).
+        if (!button.hasAttribute("title")) return null;
+        let roomId = row?.getAttribute("data-room-id") ?? null;
+        if (!roomId) {
+          let prev = button.parentElement?.previousElementSibling ?? null;
+          for (let i = 0; i < 2 && prev && !prev.hasAttribute("data-room-id"); i++)
+            prev = prev.previousElementSibling;
+          roomId = prev?.getAttribute("data-room-id") ?? null;
+        }
+        const label = button.querySelector("span.truncate");
+        if (!roomId || !label) return null;
+        return () => memberNamed(roomId, label.textContent?.trim() ?? "");
+      }
+      const tile = box.parentElement;
+      if (tile && tile.hasAttribute("title") && tile.closest('[data-zam-region="call"]')) {
+        return () => {
+          let roomId = null;
+          try {
+            roomId = zam.navigation.getActiveRoomId();
+          } catch {
+          }
+          return memberNamed(roomId, tile.getAttribute("title") ?? "");
+        };
+      }
+    } catch {
+    }
+    return null;
+  }
+  // Retries the avatars whose user couldn't be told yet (members not loaded).
+  function retryUnresolvedAvatars() {
+    for (const [el, resolve] of unresolvedAvatars) {
+      if (!el.isConnected) {
+        unresolvedAvatars.delete(el);
+        continue;
+      }
+      let userId = null;
+      try {
+        userId = resolve();
+      } catch {
+      }
+      if (!userId) continue;
+      unresolvedAvatars.delete(el);
+      try {
+        trackAvatar(el, userId);
+      } catch {
+      }
+    }
+  }
   disposables.push(
     zam.dom.observe(AVATAR_SELECTOR, {
       added(el) {
@@ -2000,16 +2095,16 @@ function installOverlays(zam, store) {
             clearFooter(el);
           };
         }
-        const userId = rowUserId(el);
-        if (!userId) return;
-        avatars.set(el, userId);
-        paintAvatar(el, userId);
-        if (!store.getCached(userId)) {
-          void store.fetchUser(userId).then((found) => {
-            if (found) schedule();
-          });
+        let userId = rowUserId(el);
+        if (!userId) {
+          const resolve = lateAvatarResolver(el, box);
+          if (!resolve) return;
+          userId = resolve();
+          if (!userId) unresolvedAvatars.set(el, resolve);
         }
+        if (userId) trackAvatar(el, userId);
         return () => {
+          unresolvedAvatars.delete(el);
           avatars.delete(el);
           try {
             const anchor = el.parentElement?.parentElement;
@@ -2108,6 +2203,7 @@ function installOverlays(zam, store) {
     zam.events.on("sync", () => {
       store.syncAccount();
       store.loadOwn();
+      if (unresolvedAvatars.size) retryUnresolvedAvatars();
     }),
     zam.events.on("room-enter", schedule)
   );
@@ -3191,6 +3287,14 @@ var PROFILE_DECORATIONS_CSS = `
     height: 100%;
     object-fit: cover;
     pointer-events: none;
+}
+/* The selected DM row paints an opaque gradient on its inner button, which
+   hid the nameplate on the wrapper behind it. See-through instead, keeping
+   the accent bar. */
+[data-zam-region="room-list"] [data-room-id][style*="background-image"] button[style*="border-inline-start"],
+[data-zam-region="room-list"] [data-room-id]:has(> [data-pd-nameplate-video]) button[style*="border-inline-start"] {
+    background: linear-gradient(to var(--end-side), rgba(0, 0, 0, 0.35) 85%, transparent) !important;
+    background: linear-gradient(to var(--end-side), color-mix(in srgb, var(--zam-bg-selected) 45%, transparent) 85%, transparent) !important;
 }
 `;
 
