@@ -276,6 +276,8 @@ var DecorationStore = class {
   images = /* @__PURE__ */ new Map();
   /** Still first frames per full image URL, see posterUrl(). */
   posters = /* @__PURE__ */ new Map();
+  /** Videos fetched with the session token per download URL, see videoBlobUrl(). */
+  videos = /* @__PURE__ */ new Map();
   listeners = /* @__PURE__ */ new Set();
   /** The account `own` and the caches below were loaded for. */
   loadedSelf = void 0;
@@ -496,6 +498,10 @@ var DecorationStore = class {
       if (poster.url) URL.revokeObjectURL(poster.url);
     }
     this.posters.clear();
+    for (const video of this.videos.values()) {
+      if (video.url) URL.revokeObjectURL(video.url);
+    }
+    this.videos.clear();
   }
   /**
    * HTTP URL for an mxc, for `<img>`/`<video src>`. Avatar decorations and
@@ -621,19 +627,59 @@ var DecorationStore = class {
         poster.retryAt = Date.now() + 6e4;
       }
     };
-    // Matrix media needs the session token (authenticated media, MSC3916); a
-    // bare fetch is refused where no service worker adds it, as on mobile.
+    this.videoBlobUrl(mxc).then(() => {
+      const blob = this.videos.get(src)?.blob;
+      return blob ? firstFrameOf(blob) : null;
+    }).then((png) => done(png ? URL.createObjectURL(png) : null), () => done(null));
+    return null;
+  }
+  /**
+   * Fetches a video with the session token, once, and resolves its blob: URL
+   * (null on failure, retried after a minute). Matrix media needs the token
+   * (authenticated media, MSC3916), which a <video src> can't send: where no
+   * service worker adds it (as on mobile, and some desktop clients) the plain
+   * download URL is answered 401 and the video never loads.
+   */
+  videoBlobUrl(mxc) {
+    const src = this.httpUrl(mxc);
+    if (!src) return Promise.resolve(null);
+    const known = this.videos.get(src);
+    if (known && !(known.failed && Date.now() >= known.retryAt)) return known.promise;
+    const entry = { url: null, blob: null, failed: false, retryAt: 0, promise: null };
+    this.videos.set(src, entry);
     const headers = {};
     try {
       const token = unsafeClientOf(this.zam)?.getAccessToken?.();
       if (typeof token === "string" && token) headers.Authorization = `Bearer ${token}`;
     } catch {
     }
-    fetch(src, { headers }).then((res) => res.ok ? res.blob() : null).then((blob) => {
-      if (!blob || !blob.size) return null;
-      return firstFrameOf(blob);
-    }).then((png) => done(png ? URL.createObjectURL(png) : null), () => done(null));
-    return null;
+    entry.promise = fetch(src, { headers }).then((res) => res.ok ? res.blob() : null).then((blob) => {
+      if (!blob || !blob.size) throw new Error("no video");
+      if (this.videos.get(src) !== entry) return null;
+      entry.blob = blob;
+      entry.url = URL.createObjectURL(blob);
+      this.emit();
+      return entry.url;
+    }).catch(() => {
+      entry.failed = true;
+      entry.retryAt = Date.now() + 6e4;
+      if (this.videos.get(src) === entry) this.emit();
+      return null;
+    });
+    return entry.promise;
+  }
+  /**
+   * Source for a video nameplate: its blob: URL (see videoBlobUrl()). Null
+   * while it is being fetched (the store notifies when it is ready); the
+   * plain download URL if the fetch failed, for clients that add the token.
+   */
+  videoUrl(mxc) {
+    const src = this.httpUrl(mxc);
+    if (!src) return null;
+    void this.videoBlobUrl(mxc);
+    const entry = this.videos.get(src);
+    if (entry?.url) return entry.url;
+    return entry?.failed ? src : null;
   }
   /**
    * URL for a preview tile. A JPEG XL is shown in full, since the server
@@ -892,6 +938,24 @@ function buildRow(zam, store, slot, hooks) {
   });
   return row;
 }
+/**
+ * A muted looping preview <video> of a Matrix video, played from the store's
+ * token-authenticated blob (see DecorationStore.videoBlobUrl); `fallback`,
+ * the plain download URL, only if that fetch fails.
+ */
+function authedVideo(store, mxc, fallback) {
+  const video = document.createElement("video");
+  video.poster = BLANK_POSTER;
+  video.muted = true;
+  video.loop = true;
+  video.playsInline = true;
+  void store.videoBlobUrl(mxc).then((url) => {
+    video.src = url ?? fallback;
+    void video.play().catch(() => {
+    });
+  });
+  return video;
+}
 function previewHttpUrl(store, value, slot) {
   const width = slot === "frameTop" || slot === "frameBottom" ? 96 : 0;
   return store.previewUrl(value, width);
@@ -910,15 +974,7 @@ function paintPreview(preview, value, store, slot) {
     return;
   }
   if (isVideoValue(value)) {
-    const video = document.createElement("video");
-    video.poster = BLANK_POSTER;
-    video.src = url;
-    video.muted = true;
-    video.loop = true;
-    video.playsInline = true;
-    void video.play().catch(() => {
-    });
-    preview.appendChild(video);
+    preview.appendChild(authedVideo(store, value.mxc, url));
     return;
   }
   const img = document.createElement("img");
@@ -1841,7 +1897,7 @@ function installOverlays(zam, store) {
       return;
     }
     if (video && isVideoValue(video)) {
-      const url = store.httpUrl(video.mxc);
+      const url = store.videoUrl(video.mxc);
       if (!url) {
         if (existing) {
         existing.remove();
@@ -1852,13 +1908,16 @@ function installOverlays(zam, store) {
       }
       const still = store.videoPosterUrl(video.mxc) ?? BLANK_POSTER;
       if (existing instanceof HTMLVideoElement) {
-        if (existing.getAttribute("src") !== url) existing.src = url;
+        const resrc = existing.getAttribute("src") !== url;
+        if (resrc) existing.src = url;
         if (existing.getAttribute("poster") !== still) existing.poster = still;
         liftRowChildren(row, existing);
         // clearStyles() on this row (e.g. when an avatar inside it is
         // re-rendered, its anchor being the row) disarms the video, which
-        // left it paused for good: re-arm it.
+        // left it paused for good: re-arm it. A new source starts paused, so
+        // play it again if it should be playing.
         if (hoverArmed.get(row)?.video !== existing) armVideoHover(row, existing);
+        else if (resrc) hoverArmed.get(row)?.sync?.();
         return;
       }
       if (existing) {
@@ -2698,15 +2757,7 @@ function paintPreview2(thumbs, note, count, userId, decorations, store) {
     const url = store.previewUrl(value, width);
     if (!url) continue;
     if (isVideoValue(value)) {
-      const video = document.createElement("video");
-      video.poster = BLANK_POSTER;
-      video.src = url;
-      video.muted = true;
-      video.loop = true;
-      video.playsInline = true;
-      void video.play().catch(() => {
-      });
-      cell.appendChild(video);
+      cell.appendChild(authedVideo(store, value.mxc, url));
     } else {
       const img = document.createElement("img");
       img.src = url;
