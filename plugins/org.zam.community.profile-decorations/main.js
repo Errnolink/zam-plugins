@@ -2038,15 +2038,24 @@ function installOverlays(zam, store) {
         if (!roomId || !label) return null;
         return () => memberNamed(roomId, label.textContent?.trim() ?? "");
       }
+      // Call screen tiles: the compact strip's tile carries the name as its
+      // title; the big grid's has it in a label under the avatar instead.
       const tile = box.parentElement;
-      if (tile && tile.hasAttribute("title") && tile.closest('[data-zam-region="call"]')) {
+      if (tile && tile.closest('[data-zam-region="call"]')) {
+        const tileName = () => {
+          const title = tile.getAttribute("title");
+          if (title) return title;
+          const label = tile.querySelector(":scope > div > span.truncate");
+          if (label?.textContent?.trim()) return label.textContent.trim();
+          return el instanceof HTMLImageElement ? el.alt : "";
+        };
         return () => {
           let roomId = null;
           try {
             roomId = zam.navigation.getActiveRoomId();
           } catch {
           }
-          return memberNamed(roomId, tile.getAttribute("title") ?? "");
+          return memberNamed(roomId, tileName());
         };
       }
     } catch {
