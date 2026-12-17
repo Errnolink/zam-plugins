@@ -1645,9 +1645,10 @@ function installOverlays(zam, store) {
     } catch {
       return;
     }
-    // Reduced motion keeps list avatars on their first frame, hover or not.
-    if (prefersReducedMotion()) animate = false;
-    else if (alwaysAnimate()) animate = true;
+    // "Always animate" is an explicit opt-in and wins; otherwise reduced
+    // motion keeps list avatars on their first frame, hover or not.
+    if (alwaysAnimate()) animate = true;
+    else if (prefersReducedMotion()) animate = false;
     for (const overlay of overlays) {
       const next = animate ? overlay.dataset.pdAnim : overlay.dataset.pdPoster;
       if (next && overlay.getAttribute("src") !== next) overlay.src = next;
@@ -1699,7 +1700,7 @@ function installOverlays(zam, store) {
     // Like Discord, a decoration outside the profile card rests on its first
     // frame and animates only while its row or message is hovered.
     const hoverEl = anchor ? hoverTargetOf(img, anchor) : null;
-    const hovered = hoverEl && url && !prefersReducedMotion() ? hoverArmedAvatar(hoverEl) || alwaysAnimate() : false;
+    const hovered = hoverEl && url ? alwaysAnimate() || !prefersReducedMotion() && hoverArmedAvatar(hoverEl) : false;
     const poster = deco && url && !hovered ? store.posterUrl(deco.mxc, deco.mime) : url;
     if (!box || !anchor || !url || !poster) {
       if (existing) existing.remove();
@@ -1747,7 +1748,7 @@ function installOverlays(zam, store) {
   function armVideoHover(row, video) {
     hoverArmed.get(row)?.();
     const play = () => {
-      if (document.hidden || prefersReducedMotion()) return;
+      if (document.hidden || prefersReducedMotion() && !alwaysAnimate()) return;
       void video.play().catch(() => {
       });
     };
@@ -2763,11 +2764,13 @@ function prefersReducedMotion() {
 }
 /**
  * Whether list decorations play all the time ("Always animate"). The only
- * reader of that setting; reduced motion always turns it off.
+ * reader of that setting. It is an explicit opt-in, so it wins over the
+ * system's reduce-motion preference (which otherwise keeps everything still,
+ * hover included).
  */
 function alwaysAnimateOn(zam) {
   try {
-    return zam.settings?.get?.(ALWAYS_ANIMATE_KEY, false) === true && !prefersReducedMotion();
+    return zam.settings?.get?.(ALWAYS_ANIMATE_KEY, false) === true;
   } catch {
     return false;
   }
@@ -3396,7 +3399,7 @@ var SETTINGS = [
     type: "toggle",
     label: "Always animate",
     default: false,
-    description: "Play animated avatar decorations and video nameplates all the time, instead of only while you hover their row or message."
+    description: "Play animated avatar decorations and video nameplates all the time, instead of only while you hover their row or message. Overrides your system's reduce-motion setting, which otherwise keeps them still even on hover."
   }
 ];
 function onload(zam) {
