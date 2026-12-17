@@ -1425,6 +1425,9 @@ function isFooterAvatar(img, box) {
   try {
     if (isTimelineAvatar(img)) return false;
     if (img.closest("[data-user-id],[data-room-id]")) return false;
+    // The account menu's avatars sit in buttons too, but its rows aren't
+    // the account panel: no nameplate there.
+    if (img.closest(".fixed.inset-0.isolate")) return false;
     const anchor = box.parentElement;
     if (!anchor || anchor.tagName.toLowerCase() !== "button") return false;
     return window.getComputedStyle(anchor).position !== "static";
