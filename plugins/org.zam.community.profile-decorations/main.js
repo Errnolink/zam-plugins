@@ -3311,6 +3311,14 @@ var PROFILE_DECORATIONS_CSS = `
     object-fit: contain;
     pointer-events: none;
 }
+/* The overhang still counted as scrollable overflow: on the timeline's last
+   message group, when shorter than the decoration, it grew the scroll height
+   and the bottom-anchored timeline pushed that message up off the composer.
+   Layout containment turns the anchor's overflow into ink overflow: still
+   painted, no longer scrollable. */
+[data-zam-region="timeline"] :has(> [data-pd-avatar]) {
+    contain: layout;
+}
 .zam-pd-frame {
     position: absolute;
     left: 50%;
