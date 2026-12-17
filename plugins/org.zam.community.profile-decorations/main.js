@@ -1781,6 +1781,7 @@ function installOverlays(zam, store) {
       hoverArmed.delete(row);
     };
     disarm.sync = sync;
+    disarm.video = video;
     hoverArmed.set(row, disarm);
     sync();
   }
@@ -1853,6 +1854,10 @@ function installOverlays(zam, store) {
         if (existing.getAttribute("src") !== url) existing.src = url;
         if (existing.getAttribute("poster") !== still) existing.poster = still;
         liftRowChildren(row, existing);
+        // clearStyles() on this row (e.g. when an avatar inside it is
+        // re-rendered, its anchor being the row) disarms the video, which
+        // left it paused for good: re-arm it.
+        if (hoverArmed.get(row)?.video !== existing) armVideoHover(row, existing);
         return;
       }
       if (existing) {
@@ -2177,6 +2182,9 @@ function installOverlays(zam, store) {
             const anchor = el.parentElement?.parentElement;
             anchor?.querySelector(":scope > [data-pd-avatar]")?.remove();
             if (anchor) clearStyles(anchor);
+            // The anchor can be a nameplate row itself: that just stripped
+            // its nameplate and paused its video, so paint it back.
+            if (anchor && (memberRows.has(anchor) || dmRows.has(anchor) || [...footerAvatars.values()].includes(anchor))) schedule();
           } catch {
           }
         };
