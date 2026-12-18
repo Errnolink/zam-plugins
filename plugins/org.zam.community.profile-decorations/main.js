@@ -769,6 +769,13 @@ function installAccountSection(zam, store) {
     })
   );
   mount(document);
+  disposables.push(
+    zam.dom.observe('[data-zam-profile-card="preview"]', {
+      added(card) {
+        return dressCardPreview(zam, store, card);
+      }
+    })
+  );
   return () => {
     disposed = true;
     try {
@@ -789,6 +796,101 @@ function installAccountSection(zam, store) {
       }
     }
     disposables.length = 0;
+  };
+}
+/**
+ * Settings → Account's "Card preview": Zam draws your card inline there and
+ * leaves plugin profile sections out, so the card is dressed from here with
+ * your own decorations (what is equipped right now, unsaved picks included).
+ * Returns the cleanup, run when the preview leaves the page.
+ */
+function dressCardPreview(zam, store, card) {
+  const cleanups = [];
+  let alive = true;
+  let frame = null;
+  const paint = () => {
+    if (!alive || !card.isConnected) return;
+    let decorations = null;
+    try {
+      store.syncAccount();
+      decorations = store.getOwn();
+    } catch {
+      decorations = null;
+    }
+    try {
+      dressCard(zam, store, card, "", decorations, cleanups, card);
+    } catch (error) {
+      console.warn("[profile-decorations] could not dress the card preview", error);
+    }
+    makeRoom(decorations);
+  };
+  // In a popover a frame overhangs onto the room; inline, it would cover the
+  // "Card preview" label and the field under the card, so make room for it.
+  let room = null;
+  let roomKey = "";
+  const makeRoom = (decorations) => {
+    const width = card.clientWidth;
+    const scale = width > 0 ? width / FRAME_DESIGN_INNER_WIDTH : 0;
+    const top = decorations?.frameTop && !isVideoValue(decorations.frameTop) ? Math.ceil(FRAME_OVERFLOW_TOP * scale) : 0;
+    const bottom = decorations?.frameBottom && !isVideoValue(decorations.frameBottom) ? Math.ceil(FRAME_OVERFLOW_BOTTOM * scale) : 0;
+    const side = top || bottom ? Math.ceil(FRAME_OVERFLOW_X * scale) : 0;
+    const key = `${top}|${bottom}|${side}`;
+    if (key === roomKey) return;
+    roomKey = key;
+    try {
+      room?.dispose();
+    } catch {
+    }
+    room = null;
+    if (!top && !bottom) return;
+    try {
+      room = zam.dom.style(card, {
+        "margin-top": `${top}px`,
+        "margin-bottom": `${bottom}px`,
+        "margin-left": `${side}px`,
+        "margin-right": `${side}px`
+      });
+    } catch {
+      room = null;
+    }
+  };
+  const schedule = () => {
+    if (!alive || frame !== null) return;
+    frame = window.requestAnimationFrame(() => {
+      frame = null;
+      paint();
+    });
+  };
+  const stopListening = store.onChange(schedule);
+  window.addEventListener("resize", schedule);
+  // The margins follow the card's width, which it may not have yet.
+  const sizer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(schedule) : null;
+  sizer?.observe(card);
+  // Svelte re-renders the card's avatar as the draft changes; redraw if a
+  // kept overlay was dropped or the avatar was replaced under it.
+  const health = window.setInterval(() => {
+    const kept = cleanups.dressing;
+    if (kept && kept.nodes.every((node) => node.isConnected)) return;
+    cleanups.dressing = null;
+    paint();
+  }, 2e3);
+  paint();
+  return () => {
+    alive = false;
+    try {
+      stopListening();
+    } catch {
+    }
+    window.removeEventListener("resize", schedule);
+    sizer?.disconnect();
+    window.clearInterval(health);
+    if (frame !== null) window.cancelAnimationFrame(frame);
+    clearDressing(cleanups);
+    try {
+      room?.dispose();
+    } catch {
+    }
+    room = null;
   };
 }
 /**
@@ -2861,14 +2963,19 @@ function dressingSignature(store, root, decorations, sheet) {
     sheet ? null : urlOf(decorations.frameBottom)
   ]);
 }
-function dressCard(zam, store, section, userId, decorations, cleanups) {
-  const sheet = isSheetLayout();
+/**
+ * `cardRoot`, when given, is the card itself (the inline Settings preview,
+ * which is neither positioned nor ever the mobile sheet); otherwise the card
+ * is found from `section`, an element inside it.
+ */
+function dressCard(zam, store, section, userId, decorations, cleanups, cardRoot = null) {
+  const sheet = cardRoot ? false : isSheetLayout();
   // The mobile bottom sheet is pinned to the screen's bottom edge, so it has no
   // room for a bottom frame; the top frame is drawn above it (see below).
   const frameTop = decorations?.frameTop;
   const frameBottom = !sheet ? decorations?.frameBottom : void 0;
   const hasDressing = decorations && (decorations.avatarDecoration ?? decorations.profileEffect ?? frameTop ?? frameBottom);
-  const root = hasDressing ? findCardRoot(section) : null;
+  const root = hasDressing ? cardRoot ?? findCardRoot(section) : null;
   // The store notifies on every fetched user and every resolved image, so a
   // card repaints often while a room loads. Rebuilding the overlays each time
   // restarted (and on phones re-decoded) a large animated effect, which could
