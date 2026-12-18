@@ -682,13 +682,16 @@ var DecorationStore = class {
     return entry?.failed ? src : null;
   }
   /**
-   * URL for a preview tile. A JPEG XL is shown in full, since the server
-   * cannot make a thumbnail of it (only with the image API); other types keep
-   * their thumbnail.
+   * URL for a preview tile. With the image API every image is the host's
+   * blob (see imageUrl()): a bare thumbnail URL in <img src> carries no
+   * session token, so where no service worker adds it the tile was a 401.
+   * Null until the host answers; the store repaints when it does. Without
+   * the API it is the plain thumbnail. A video's is the plain download URL,
+   * only authedVideo()'s fallback.
    */
   previewUrl(value, width) {
-    if (isSvgMime(value.mime)) return this.imageUrl(value.mxc, value.mime);
-    if (value.mime === "image/jxl" && this.hasImageApi()) return this.imageUrl(value.mxc, value.mime);
+    if (isVideoValue(value)) return this.httpUrl(value.mxc, width);
+    if (isSvgMime(value.mime) || this.hasImageApi()) return this.imageUrl(value.mxc, value.mime);
     return this.httpUrl(value.mxc, width);
   }
   /** Convenience for renderers: resolved URL for a slot, or null. */
