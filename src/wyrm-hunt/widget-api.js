@@ -54,10 +54,13 @@ export const ZamWidget = (() => {
     function request(action, data) {
         return new Promise((resolve, reject) => {
             const requestId = newId("req");
-            const timer = setTimeout(() => {
-                if (pending.delete(requestId))
-                    reject(new Error("Zam did not answer " + action));
-            }, action === "send_event" ? SEND_TIMEOUT_MS : 15000);
+            const timer = setTimeout(
+                () => {
+                    if (pending.delete(requestId))
+                        reject(new Error("Zam did not answer " + action));
+                },
+                action === "send_event" ? SEND_TIMEOUT_MS : 15000,
+            );
             pending.set(requestId, {
                 resolve(v) {
                     clearTimeout(timer);
