@@ -9,7 +9,7 @@
                 "format": 1,
                 "id": "com.zam.triad-clash",
                 "name": "Triad Clash",
-                "version": "1.6.1",
+                "version": "1.6.2",
                 "description": "An elemental card duel for two players in the room: Fire beats Ice, Ice beats Water, Water beats Fire. Bank three to win, with an invite card you can post to the chat.",
                 "author": "Zam",
                 "capabilities": [
@@ -1109,7 +1109,7 @@
                 <button class="btn" id="board-toggle" type="button" aria-expanded="false">
                     Show leaderboard
                 </button>
-                <div id="board" hidden></div>
+                <div id="leaderboard" hidden></div>
             </div>
             <div class="section">
                 <h2>How to play</h2>
@@ -2745,7 +2745,7 @@
                 );
                 fillLive($("live-games"), $("live-empty"), live.map((x) => games.get(x.gid)).filter((g) => !!g));
                 // The leaderboard is only worked out while it is open.
-                if (!$("board").hidden) renderBoard();
+                if (!$("leaderboard").hidden) renderBoard();
             }
             function fillLive(ul, empty, items) {
                 ul.textContent = "";
@@ -2772,10 +2772,10 @@
                         ts: g.ts,
                     });
                 }
-                ZamGames.renderLeaderboard($("board"), ZamGames.leaderboard(results), nameOf, avatarEl);
+                ZamGames.renderLeaderboard($("leaderboard"), ZamGames.leaderboard(results), nameOf, avatarEl);
             }
             $("board-toggle").addEventListener("click", () => {
-                const board = $("board");
+                const board = $("leaderboard");
                 board.hidden = !board.hidden;
                 $("board-toggle").setAttribute("aria-expanded", board.hidden ? "false" : "true");
                 $("board-toggle").textContent = board.hidden ? "Show leaderboard" : "Hide leaderboard";
