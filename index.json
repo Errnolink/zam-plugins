@@ -49,6 +49,14 @@
             "description": "Profile flair in Settings → Account — an avatar decoration, an animated profile effect, top/bottom profile frames, and a nameplate, from your own images or SVGs or stock picks like Christmas lights and snowfall — and renders them on avatars, profile cards, and member and DM rows.",
             "author": "Anonymous",
             "path": "plugins/org.zam.community.profile-decorations"
+        },
+        {
+            "id": "org.zam.community.member-presence",
+            "name": "Member Presence",
+            "version": "1.0.0",
+            "description": "Shows Discord-style presence in the member list: a Playing/Listening badge and second line from rich presence, the custom status message otherwise, and a hover tooltip with presence and last-active time. Read-only, nothing is uploaded.",
+            "author": "Anonymous",
+            "path": "plugins/org.zam.community.member-presence"
         }
     ],
     "widgets": [
