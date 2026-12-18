@@ -9,7 +9,7 @@
                 "format": 1,
                 "id": "com.zam.eight-ball",
                 "name": "8-Ball",
-                "version": "1.9.0",
+                "version": "1.9.1",
                 "description": "Turn-based 8-ball pool for two players in the room, with an invite card you can post to the chat.",
                 "author": "Zam",
                 "capabilities": [
@@ -940,6 +940,9 @@
                         Math.random().toString(36).slice(2, 8)
                     );
                 }
+                // A send can take long (keys shared to new devices, a slow server) and still
+                // land: giving up early made games roll back moves the room had taken.
+                const SEND_TIMEOUT_MS = 5 * 60 * 1000;
                 function request(action, data) {
                     return new Promise((resolve, reject) => {
                         const requestId = newId("req");
@@ -948,7 +951,7 @@
                                 reject(
                                     new Error("Zam did not answer " + action),
                                 );
-                        }, 15000);
+                        }, action === "send_event" ? SEND_TIMEOUT_MS : 15000);
                         pending.set(requestId, {
                             resolve(v) {
                                 clearTimeout(timer);
@@ -2694,6 +2697,9 @@
             }
 
             /** Takes one room event into the games map. Returns the game it changed. */
+            // The shot being sent, so a failed send whose event reached the room anyway
+            // (a slow send, a lost reply) is not rolled back.
+            let inFlight = null;
             function ingest(ev, live) {
                 if (!ev || ev.type !== EVENT_TYPE) return null;
                 // Every event of this type feeds the DAG, so later links see its heads.
@@ -2716,6 +2722,9 @@
                 if (seenEvents.has(id)) return null;
                 seenEvents.add(id);
                 recordEvent(gid, ev.event_id, ev.sender, c.kind);
+                // Our own shot came back from the room: it landed, whatever the send reports.
+                if (inFlight && ev.sender === me && gid === inFlight.gid && c.kind === "shot" && c.n === inFlight.n)
+                    inFlight.landed = true;
                 if (deleted.has(gid)) return null;
                 const ts = Number(ev.origin_server_ts) || Date.now();
                 let g = games.get(gid);
@@ -3910,6 +3919,7 @@
                 startShotSounds(view.anim, shot, to);
                 renderGameUi();
                 tick();
+                const sending = (inFlight = { gid: g.gid, n, landed: false });
                 try {
                     const r = await ZamWidget.sendEvent(EVENT_TYPE, content);
                     if (r && r.event_id) {
@@ -3925,6 +3935,7 @@
                     }
                     if (g.rematchOf) mergeRematches(g.rematchOf);
                 } catch (e) {
+                    if (sending.landed) return;
                     // Roll back: the room never saw this shot.
                     g.snap = prevSnap;
                     g.n = prevN;
@@ -3936,6 +3947,7 @@
                     draw();
                     flashStatus("Could not send your shot. Try again.");
                 } finally {
+                    if (inFlight === sending) inFlight = null;
                     view.busy = false;
                 }
             }

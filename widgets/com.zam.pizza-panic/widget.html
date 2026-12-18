@@ -9,7 +9,7 @@
                 "format": 1,
                 "id": "com.zam.pizza-panic",
                 "name": "Pizza Panic",
-                "version": "1.1.0",
+                "version": "1.1.1",
                 "description": "Multiplayer pizza counter for up to eight chefs: paint the sauce, drag the cheese and toppings onto the pizzas and ship them from the lead slot, with the Tarantella Napoletana looping in the background, in a timed round or a speeding-up survival shift.",
                 "author": "Zam",
                 "capabilities": [
@@ -1123,6 +1123,9 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                         Math.random().toString(36).slice(2, 8)
                     );
                 }
+                // A send can take long (keys shared to new devices, a slow server) and still
+                // land: giving up early made games roll back moves the room had taken.
+                const SEND_TIMEOUT_MS = 5 * 60 * 1000;
                 function request(action, data) {
                     return new Promise((resolve, reject) => {
                         const requestId = newId("req");
@@ -1131,7 +1134,7 @@ a=extmap-allow-mixed`)!==-1){let r=s.sdp.split(`
                                 reject(
                                     new Error("Zam did not answer " + action),
                                 );
-                        }, 15000);
+                        }, action === "send_event" ? SEND_TIMEOUT_MS : 15000);
                         pending.set(requestId, {
                             resolve(v) {
                                 clearTimeout(timer);
