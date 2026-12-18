@@ -1,5 +1,6 @@
 // What the interface's buttons do outside of picking a play: starting, joining, resigning,
 // deleting and replaying games. Taps that pick a play live in choices.js.
+import { ZamGames } from "../zam-games.js";
 import { flash, hideEnding, refreshView, showLobbyNote } from "../view/store.js";
 import { addMention } from "./host.js";
 import { nameOf } from "./members.js";
@@ -60,8 +61,10 @@ export async function resign() {
         return;
     }
     const other = g.players[1 - seatOf(g, me)];
-    const content = { v: 1, kind: "resign", game: g.gid };
+    const content = { v: 1, kind: "resign" };
     addMention(content, other, nameOf(me) + " resigned your Wyrm Hunt game.");
+    // the resignation ends the game: the other player wins
+    ZamGames.link(g.gid, content, { winners: other ? [other] : [] });
     try {
         const r = await sendGameEvent(content);
         ingest({ type: EVENT_TYPE, sender: me, content, event_id: r && r.event_id, origin_server_ts: Date.now() }, false);

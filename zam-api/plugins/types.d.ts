@@ -260,6 +260,7 @@ export interface OverlayOptions {
 }
 export interface ShortcutRegistration {
     keys: string;
+    /** What it does, shown in the keyboard shortcuts dialog (Ctrl+/). */
     description: string;
     run(): void | Promise<void>;
 }
@@ -447,7 +448,7 @@ export interface MicFilterInstance {
      *  leaves between words. Without it, no gate. */
     dryOutput?: number;
     /** Zam sets this: call it if the filter stops coping mid-stream (too
-     *  slow, its backend died) and Zam swaps DeepFilterNet3 in. */
+     *  slow, its backend died) and Zam swaps FastEnhancer in. */
     onFailure: ((reason: string) => void) | null;
     /** Release everything; the node is already disconnected. */
     close(): void;
@@ -473,7 +474,7 @@ export interface FrameScript {
 }
 /** A noise filter for the user's own microphone (zam.audio). It appears in
  *  Settings > Voice & Audio > Noise suppression; Zam's AGC (WebRTC AGC2), soft clipper
- *  and (with dryOutput) pause gate run after it, and DeepFilterNet3 stands in
+ *  and (with dryOutput) pause gate run after it, and FastEnhancer stands in
  *  wherever it can't run. */
 export interface MicFilter {
     id: string;
@@ -481,10 +482,10 @@ export interface MicFilter {
     /** One sentence for the settings page. */
     description?: string;
     /** False where it can't run (e.g. a device it found too slow): Zam goes
-     *  straight to DeepFilterNet3. Defaults to true. */
+     *  straight to FastEnhancer. Defaults to true. */
     available?(): boolean;
     /** Ahead of a call: get ready so create() is quick. "failed" means it
-     *  won't run here (Zam readies DeepFilterNet3 instead); "timeout" that
+     *  won't run here (Zam readies FastEnhancer instead); "timeout" that
      *  it is still getting ready. */
     prepare?(timeoutMs: number): Promise<"ready" | "timeout" | "failed">;
     /** Background download of its files, some time after startup. */
@@ -979,6 +980,8 @@ export interface ZamPluginApi {
         /** A section on the Debug settings page, for developer tools. Runs
          *  each time the page is shown; the cleanup when it is left. */
         addDebugSection(section: DebugSectionRegistration): Disposable;
+        /** Show a short notice as a toast ("title: body"; long text is
+         *  cut). Not an OS notification. */
         notify(opts: {
             title?: string;
             body: string;
@@ -1035,6 +1038,17 @@ export interface ZamPluginApi {
             blob: Blob;
             mimetype: string;
         }>;
+        /**
+         * A `blob:` URL of a full-size `mxc://` image, for `<img src>` and CSS
+         * `url()` (the img-src CSP allows blob:). Fetched with the session token,
+         * and JPEG XL / HEIF are transcoded to PNG where the engine can't show
+         * them, which a plain authed download URL cannot do. An animated JXL
+         * comes out as its first frame only. Cached per mxc; a URL is revoked
+         * when evicted (least recently used, 128 kept) or on sign-out, so call
+         * again instead of keeping one. Rejects when the image is missing or
+         * cannot be loaded. Needs no capability.
+         */
+        getImageUrl(mxc: string): Promise<string>;
         /** Last `limit` renderable messages in the room (default 20, max 100),
          *  chronological, as plain summaries — never live MatrixEvents. */
         getRecentMessages(roomId: string, limit?: number): PluginTimelineMessage[];

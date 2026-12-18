@@ -1,0 +1,39 @@
+{
+  "id": "org.zam.community.profile-decorations",
+  "name": "Profile Decorations",
+  "version": "1.11.12",
+  "description": "Profile flair in Settings → Account — an avatar decoration, an animated profile effect, top/bottom profile frames, and a nameplate, from your own images or SVGs or stock picks like Christmas lights and snowfall — and renders them on avatars, profile cards, and member and DM rows.",
+  "author": "Anonymous",
+  "entry": "main.js",
+  "minAppVersion": "1.65.1",
+  "capabilities": [
+    "ui",
+    "storage",
+    "rooms:read",
+    "unsafe"
+  ],
+  "settings": [
+    {
+      "key": "alwaysAnimate",
+      "type": "toggle",
+      "label": "Always animate",
+      "default": false,
+      "description": "Play animated avatar decorations and video nameplates all the time, instead of only while you hover their row or message. Overrides your system's reduce-motion setting, which otherwise keeps them still even on hover."
+    },
+    {
+      "key": "stores",
+      "type": "list",
+      "label": "Decoration stores",
+      "description": "Extra stores to pick decorations from, besides the built-in Zam store: the https:// address of each store's index.json. Stores are run by whoever publishes them and aren't reviewed.",
+      "fields": [
+        {
+          "key": "url",
+          "type": "text",
+          "label": "Index URL",
+          "placeholder": "https://raw.githubusercontent.com/you/your-repo/main/index.json"
+        }
+      ],
+      "default": []
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import { render } from "solid-js/web";
 import { ZamWidget } from "./widget-api.js";
+import { ZamGames } from "./zam-games.js";
 import { Sfx } from "./sfx.js";
 import { hk } from "./rules.js";
 import { sound, music } from "./audio.js";
@@ -16,7 +17,7 @@ import { ingestRedaction } from "./ui/redact.js";
 import { ingest } from "./ui/room.js";
 import { curGame, refresh } from "./ui/screens.js";
 import { playFx } from "./ui/sound.js";
-import { CAP_MEMBERS, CAP_SEND, displayNames, games, LAUNCH_KEY, me, ui, view } from "./ui/state.js";
+import { CAP_MEMBERS, CAP_SEND, displayNames, EVENT_TYPE, games, LAUNCH_KEY, me, ui, view, WIDGET_BUNDLE_ID } from "./ui/state.js";
 import { applyTheme, loadRoom } from "./ui/sync.js";
 import { refreshView, showLobbyNote } from "./view/store.js";
 import { App } from "./view/App.jsx";
@@ -44,6 +45,8 @@ if (new URLSearchParams(location.search).has("perf"))
 
 displayNames.set(BOT, "Computer");
 if (!ZamWidget.userId) displayNames.set(me, "You");
+// the shared games block: the event type and the bundle a genesis event is stamped with
+ZamGames.configure({ eventType: EVENT_TYPE, bundle: WIDGET_BUNDLE_ID });
 
 Sfx.define({
     fire(o) {

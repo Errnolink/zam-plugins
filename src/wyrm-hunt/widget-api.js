@@ -48,13 +48,19 @@ export const ZamWidget = (() => {
             Math.random().toString(36).slice(2, 8)
         );
     }
+    // A send can take long (keys shared to new devices, a slow server) and still
+    // land: giving up early made games roll back moves the room had taken.
+    const SEND_TIMEOUT_MS = 5 * 60 * 1000;
     function request(action, data) {
         return new Promise((resolve, reject) => {
             const requestId = newId("req");
-            const timer = setTimeout(() => {
-                if (pending.delete(requestId))
-                    reject(new Error("Zam did not answer " + action));
-            }, 15000);
+            const timer = setTimeout(
+                () => {
+                    if (pending.delete(requestId))
+                        reject(new Error("Zam did not answer " + action));
+                },
+                action === "send_event" ? SEND_TIMEOUT_MS : 15000,
+            );
             pending.set(requestId, {
                 resolve(v) {
                     clearTimeout(timer);
@@ -173,6 +179,32 @@ export const ZamWidget = (() => {
             if (msgtype) data.msgtype = msgtype;
             const r = await request("org.matrix.msc2876.read_events", data);
             return Array.isArray(r.events) ? r.events : [];
+        },
+        async request(action, data) {
+            await ready;
+            return request(action, data);
+        },
+        async readRelations(eventId, relType, from, limit) {
+            await ready;
+            const data = {
+                event_id: eventId,
+                rel_type: relType,
+                limit: limit || 100,
+                direction: "b",
+            };
+            if (from) data.from = from;
+            const r = await request("org.matrix.msc3869.read_relations", data);
+            return {
+                chunk: Array.isArray(r.chunk) ? r.chunk : [],
+                next: r.next_batch || null,
+            };
+        },
+        async readEvent(eventId) {
+            await ready;
+            const r = await request("moe.crafty.read_event", {
+                event_id: eventId,
+            });
+            return r.event || null;
         },
         onEvent(fn) {
             eventListeners.add(fn);

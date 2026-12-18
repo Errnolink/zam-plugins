@@ -1,0 +1,119 @@
+{
+  "format": 1,
+  "name": "Zam decorations",
+  "items": [
+    {
+      "id": "santa-hat",
+      "name": "Santa hat",
+      "slot": "avatarDecoration",
+      "rev": 2,
+      "scalePct": 200,
+      "file": "avatar/santa-hat.png",
+      "thumb": "avatar/santa-hat.png",
+      "mime": "image/png",
+      "sha256": "0da6f009d0be9fc66ca155613b689d66950e8086347718dc5e1099d643054318",
+      "size": 8275,
+      "thumbSha256": "0da6f009d0be9fc66ca155613b689d66950e8086347718dc5e1099d643054318"
+    },
+    {
+      "id": "birthday-hat",
+      "name": "Birthday hat",
+      "slot": "avatarDecoration",
+      "rev": 6,
+      "scalePct": 200,
+      "file": "avatar/birthday-hat.png",
+      "thumb": "avatar/birthday-hat.png",
+      "mime": "image/png",
+      "sha256": "fa8f1fdd78099f2cba8b1e7a814296083a6243cb863e1b76922e6bd19348320b",
+      "size": 7235,
+      "thumbSha256": "fa8f1fdd78099f2cba8b1e7a814296083a6243cb863e1b76922e6bd19348320b"
+    },
+    {
+      "id": "fedora",
+      "name": "Fedora",
+      "slot": "avatarDecoration",
+      "rev": 2,
+      "scalePct": 200,
+      "file": "avatar/fedora.png",
+      "thumb": "avatar/fedora.png",
+      "mime": "image/png",
+      "sha256": "0c6772b38ce1cfea7fea09df651ad7ebb77885c94c825a7c39c39ce374401fd3",
+      "size": 5663,
+      "thumbSha256": "0c6772b38ce1cfea7fea09df651ad7ebb77885c94c825a7c39c39ce374401fd3"
+    },
+    {
+      "id": "crown",
+      "name": "Crown",
+      "slot": "avatarDecoration",
+      "rev": 2,
+      "scalePct": 200,
+      "file": "avatar/crown.png",
+      "thumb": "avatar/crown.png",
+      "mime": "image/png",
+      "sha256": "d7477eda7f217df5c3e2e7bf1353728090583412afc223cb7f76b786e9177c1d",
+      "size": 6885,
+      "thumbSha256": "d7477eda7f217df5c3e2e7bf1353728090583412afc223cb7f76b786e9177c1d"
+    },
+    {
+      "id": "cat-ears",
+      "name": "Cat ears",
+      "slot": "avatarDecoration",
+      "rev": 2,
+      "scalePct": 200,
+      "file": "avatar/cat-ears.png",
+      "thumb": "avatar/cat-ears.png",
+      "mime": "image/png",
+      "sha256": "8097a30ab269ae0682068aa54af842d81f75e1468c75904046799fb08cb2eec0",
+      "size": 8353,
+      "thumbSha256": "8097a30ab269ae0682068aa54af842d81f75e1468c75904046799fb08cb2eec0"
+    },
+    {
+      "id": "lights-top",
+      "name": "Christmas lights",
+      "slot": "frameTop",
+      "rev": 1,
+      "file": "frames/lights-top.png",
+      "thumb": "thumbs/lights-top.png",
+      "mime": "image/png",
+      "sha256": "df3147ae7c8c5f84f2ca883618cb843868bb875065e430559f4ae4ab12b8d744",
+      "size": 110115,
+      "thumbSha256": "aa56de0f4368a8b2cfb13bf111cb505e60c4494dc4c3672b552836854e3b8eb0"
+    },
+    {
+      "id": "lights-bottom",
+      "name": "Christmas lights",
+      "slot": "frameBottom",
+      "rev": 2,
+      "file": "frames/lights-bottom.png",
+      "thumb": "thumbs/lights-bottom.png",
+      "mime": "image/png",
+      "sha256": "bb660912cb429c22776b0b7abdcccb7e390164bac342ce78404b3b50c6c9b80e",
+      "size": 97732,
+      "thumbSha256": "ea182ac5f791560465cd700da19e60c4ffc98974b3c48588e622a1f16c14177b"
+    },
+    {
+      "id": "snowfall",
+      "name": "Snowfall",
+      "slot": "profileEffect",
+      "rev": 3,
+      "file": "effects/snowfall.svg",
+      "thumb": "thumbs/snowfall.png",
+      "mime": "image/svg+xml",
+      "sha256": "23105852f6fd3f3919006b4b7441fcac79ac8035f39d19d8e0379af2d10358d7",
+      "size": 31886,
+      "thumbSha256": "118d561b8c2b9f2b7426c60f4a07bcf6a0c8b03a4b194f485376003c6d7856cd"
+    },
+    {
+      "id": "santa-sleigh",
+      "name": "Santa's sleigh",
+      "slot": "profileEffect",
+      "rev": 2,
+      "file": "effects/santa-sleigh.svg",
+      "thumb": "thumbs/santa-sleigh.png",
+      "mime": "image/svg+xml",
+      "sha256": "3537894b00cdbd0334ca2e2c134f482136c4fc96a0bb830d315a2837a890db59",
+      "size": 22347,
+      "thumbSha256": "cf9d26ecf845ecf93199b433d8c14fa3bea185ae19f6ee61d451b3561995233e"
+    }
+  ]
+}

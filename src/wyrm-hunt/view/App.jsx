@@ -2,7 +2,7 @@
 import { createMemo, Show } from "solid-js";
 import { isDone, seatOf } from "../ui/room.js";
 import { curGame } from "../ui/screens.js";
-import { me, view } from "../ui/state.js";
+import { me, ui, view } from "../ui/state.js";
 import { Deck, Hand, HandCount } from "./Hand.jsx";
 import { ActionOrbs, DragonLedger, DwarfLedger, HuntTimer, Log, TopBar } from "./Hud.jsx";
 import { Lobby } from "./Lobby.jsx";
@@ -44,7 +44,7 @@ function Game() {
         { equals: false },
     );
     return (
-        <section class="game" classList={{ ended: model().ended }}>
+        <section class="game" ref={(el) => (ui.gameEl = el)} classList={{ ended: model().ended }}>
             <TopBar />
             <HuntTimer />
             <div class="ledgers">
